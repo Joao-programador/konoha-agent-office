@@ -1,0 +1,11 @@
+{
+  "name": "konoha-agent-office",
+  "displayName": "Konoha Agent Office",
+  "version": "1.1.0",
+  "description": "Escritório pixel art em tempo real para acompanhar agentes no Antigravity com zero dependências externas.",
+  "author": {
+    "name": "Joao-programador"
+  },
+  "repository": "https://github.com/Joao-programador/konoha-agent-office",
+  "keywords": ["pixel-art", "monitor", "shinobi", "python"]
+}

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "konoha-office": {
+      "command": "python",
+      "type": "stdio",
+      "args": [
+        "~/.agent-office/mcp_office.py"
+      ]
+    }
+  }
+}
