@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -26,6 +27,9 @@ DEFAULT_UDP_PORT = int(os.environ.get("AGENT_OFFICE_UDP_PORT", "4322"))
 MAX_WATCH_FILES = 6000
 MAX_RECENT_PROJECTS = 8
 MAX_DIRTY_LIST = 40
+MAX_CHAT_HISTORY = 60
+MAX_TRACKED_TRANSCRIPTS = 6
+MAX_TRANSCRIPT_TAIL_BYTES = 262_144
 SESSION_TTL_SECONDS = 45.0
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -270,6 +274,286 @@ def resolve_project_root(candidate: str | Path | None, workspace_paths: list[str
     return None
 
 
+_RE_USER_REQUEST = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+_RE_STRIP_BLOCKS = re.compile(
+    r"<(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>.*?</(?:ADDITIONAL_METADATA|USER_SETTINGS_CHANGE)>",
+    re.DOTALL,
+)
+_RE_GOAL_MARKERS = re.compile(r"<!--\s*GOAL_(?:COMPLETE|CANCELLED)\s*-->")
+
+
+def _clean_user_text(raw: str) -> str:
+    text = str(raw or "").strip()
+    if not text or text.startswith("The following is a <SYSTEM_MESSAGE>"):
+        return ""
+    m = _RE_USER_REQUEST.search(text)
+    if m:
+        return m.group(1).strip()
+    cleaned = _RE_STRIP_BLOCKS.sub("", text).strip()
+    return cleaned
+
+
+def _clean_assistant_text(raw: str) -> str:
+    return _RE_GOAL_MARKERS.sub("", str(raw or "")).strip()
+
+
+def _parse_iso_ts(raw_ts: Any) -> float:
+    if isinstance(raw_ts, (int, float)):
+        return float(raw_ts)
+    s = str(raw_ts or "").strip()
+    if not s:
+        return time.time()
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return time.time()
+
+
+def _summarize_tool_calls(raw_calls: Any) -> list[str]:
+    if not isinstance(raw_calls, list):
+        return []
+    out: list[str] = []
+    for tc in raw_calls[:12]:
+        if not isinstance(tc, dict):
+            continue
+        name = str(tc.get("name") or "").strip()
+        if not name:
+            continue
+        args = tc.get("args")
+        hint = ""
+        if isinstance(args, dict):
+            for key in ("Path", "path", "TargetFile", "CommandLine", "focus", "query", "Description"):
+                val = args.get(key)
+                if isinstance(val, str) and val.strip():
+                    clean_v = val.strip()
+                    if clean_v.startswith('"') and clean_v.endswith('"') and len(clean_v) >= 2:
+                        try:
+                            clean_v = json.loads(clean_v)
+                        except json.JSONDecodeError:
+                            clean_v = clean_v.strip('"')
+                    if key in {"Path", "path", "TargetFile"}:
+                        clean_v = Path(str(clean_v)).name or str(clean_v)
+                    hint = str(clean_v)[:44]
+                    break
+        out.append(f"{name}: {hint}" if hint else name)
+    return out
+
+
+class TranscriptTailer:
+    """Lê incrementalmente transcript_full.jsonl / transcript.jsonl por byte offset."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._sources: dict[str, dict[str, Any]] = {}
+        self._seen_keys: set[tuple[str, int, str]] = set()
+        self._pending_thinking: dict[str, list[str]] = {}
+        self._pending_tools: dict[str, list[str]] = {}
+
+    def _resolve_target(self, raw_path: str) -> Path | None:
+        if not raw_path:
+            return None
+        try:
+            p = Path(raw_path)
+        except OSError:
+            return None
+        if p.name == "transcript.jsonl":
+            full_p = p.with_name("transcript_full.jsonl")
+            if full_p.is_file():
+                return full_p
+        if p.is_file():
+            return p
+        return None
+
+    def _parse_entry(self, entry: dict[str, Any], conv_id: str, agent: str) -> dict[str, Any] | None:
+        ev_type = str(entry.get("type") or "")
+        step_idx = int(entry.get("step_index") or 0)
+        ts = _parse_iso_ts(entry.get("created_at"))
+        cid = conv_id or "main"
+
+        if ev_type == "USER_INPUT":
+            text = _clean_user_text(entry.get("content") or "")
+            if not text:
+                return None
+            key = (cid, step_idx, "user")
+            if key in self._seen_keys:
+                return None
+            self._seen_keys.add(key)
+            self._pending_thinking.pop(cid, None)
+            self._pending_tools.pop(cid, None)
+            return {
+                "id": f"{cid}:{step_idx}:user",
+                "kind": "chat",
+                "role": "user",
+                "conversation_id": conv_id,
+                "agent": "user",
+                "text": text[:12000],
+                "thinking": "",
+                "tools": [],
+                "timestamp": ts,
+            }
+
+        if ev_type == "PLANNER_RESPONSE":
+            content = _clean_assistant_text(entry.get("content") or "")
+            thinking = str(entry.get("thinking") or "").strip()
+            tools = _summarize_tool_calls(entry.get("tool_calls"))
+
+            if not content:
+                if thinking:
+                    buf = self._pending_thinking.setdefault(cid, [])
+                    buf.append(thinking[:600])
+                    if len(buf) > 8:
+                        del buf[0 : len(buf) - 8]
+                if tools:
+                    tbuf = self._pending_tools.setdefault(cid, [])
+                    for t in tools:
+                        if t not in tbuf:
+                            tbuf.append(t)
+                    if len(tbuf) > 16:
+                        del tbuf[0 : len(tbuf) - 16]
+                if not thinking and not tools:
+                    return None
+                key = (cid, step_idx, "thought")
+                if key in self._seen_keys:
+                    return None
+                self._seen_keys.add(key)
+                return {
+                    "id": f"{cid}:{step_idx}:thought",
+                    "kind": "thought",
+                    "role": "assistant",
+                    "conversation_id": conv_id,
+                    "agent": agent or "kakashi",
+                    "text": "",
+                    "thinking": thinking[:1500],
+                    "tools": tools,
+                    "timestamp": ts,
+                }
+
+            key = (cid, step_idx, "assistant")
+            if key in self._seen_keys:
+                return None
+            self._seen_keys.add(key)
+            prev_th = self._pending_thinking.pop(cid, [])
+            prev_tl = self._pending_tools.pop(cid, [])
+            if thinking:
+                prev_th.append(thinking[:1200])
+            for t in tools:
+                if t not in prev_tl:
+                    prev_tl.append(t)
+            return {
+                "id": f"{cid}:{step_idx}:assistant",
+                "kind": "chat",
+                "role": "assistant",
+                "conversation_id": conv_id,
+                "agent": agent or "kakashi",
+                "text": content[:24000],
+                "thinking": "\n\n".join(prev_th)[:4000],
+                "tools": prev_tl[:16],
+                "timestamp": ts,
+            }
+
+        return None
+
+    def _read_new_unlocked(self, src_key: str) -> tuple[list[dict[str, Any]], bool]:
+        meta = self._sources.get(src_key)
+        if not meta:
+            return [], False
+        path: Path = meta["path"]
+        is_initial = not meta["initialized"]
+        try:
+            st = path.stat()
+        except OSError:
+            return [], False
+
+        offset = int(meta["offset"])
+        if st.st_size < offset:
+            offset = 0
+            meta["partial"] = ""
+
+        if is_initial and st.st_size > MAX_TRANSCRIPT_TAIL_BYTES:
+            offset = st.st_size - MAX_TRANSCRIPT_TAIL_BYTES
+
+        if st.st_size == offset:
+            meta["initialized"] = True
+            return [], is_initial
+
+        try:
+            with path.open("rb") as fh:
+                fh.seek(offset)
+                if is_initial and offset > 0:
+                    fh.readline()
+                chunk = fh.read()
+                new_offset = fh.tell()
+        except OSError:
+            return [], is_initial
+
+        meta["offset"] = new_offset
+        meta["last_seen"] = time.time()
+        meta["initialized"] = True
+
+        text = meta["partial"] + chunk.decode("utf-8", errors="replace")
+        lines = text.splitlines(keepends=True)
+        if lines and not lines[-1].endswith("\n"):
+            meta["partial"] = lines.pop()
+        else:
+            meta["partial"] = ""
+
+        parsed: list[dict[str, Any]] = []
+        for raw_line in lines:
+            s = raw_line.strip()
+            if not s:
+                continue
+            try:
+                obj = json.loads(s)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(obj, dict):
+                item = self._parse_entry(obj, meta["conversation_id"], meta["agent"])
+                if item:
+                    parsed.append(item)
+        return parsed, is_initial
+
+    def register_and_poll(self, raw_path: str, conversation_id: str, agent: str) -> tuple[list[dict[str, Any]], bool]:
+        target = self._resolve_target(raw_path)
+        if not target:
+            return [], False
+        key = str(target)
+        with self._lock:
+            existing = self._sources.get(key)
+            if existing is None:
+                if len(self._sources) >= MAX_TRACKED_TRANSCRIPTS:
+                    oldest = min(self._sources.items(), key=lambda kv: kv[1].get("last_seen", 0.0))[0]
+                    self._sources.pop(oldest, None)
+                self._sources[key] = {
+                    "path": target,
+                    "conversation_id": conversation_id,
+                    "agent": agent or "kakashi",
+                    "offset": 0,
+                    "partial": "",
+                    "initialized": False,
+                    "last_seen": time.time(),
+                }
+            else:
+                if conversation_id:
+                    existing["conversation_id"] = conversation_id
+                if agent:
+                    existing["agent"] = agent
+            return self._read_new_unlocked(key)
+
+    def poll_all(self) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        with self._lock:
+            keys = list(self._sources.keys())
+            for k in keys:
+                parsed, _ = self._read_new_unlocked(k)
+                items.extend(parsed)
+        return items
+
+    def reset_seen(self) -> None:
+        with self._lock:
+            self._pending_thinking.clear()
+            self._pending_tools.clear()
+
+
 def _run_git(root: Path, args: list[str]) -> tuple[int, str]:
     try:
         proc = subprocess.run(
@@ -329,6 +613,10 @@ class OfficeHub:
         self.root_generation = 0
         self.active_agents: dict[str, dict[str, Any]] = {}
         self.sessions: dict[str, dict[str, Any]] = {}
+        self._conv_agents: dict[str, str] = {}
+        self.chat_history: list[dict[str, Any]] = []
+        self.live_thoughts: dict[str, dict[str, Any]] = {}
+        self.tailer = TranscriptTailer()
         self.turn_started_at = 0.0
         self.turn_duration_s = 0.0
         self.recent_projects: list[str] = self._load_recent_projects()
@@ -486,6 +774,8 @@ class OfficeHub:
                 "turn_started_at": self.turn_started_at,
                 "turn_duration_s": self.turn_duration_s,
                 "active_sessions": self._active_sessions_unlocked(),
+                "chat_messages": list(self.chat_history[-40:]),
+                "live_thoughts": dict(self.live_thoughts),
                 "timestamp": time.time(),
             }
 
@@ -606,6 +896,87 @@ class OfficeHub:
             )
         return True
 
+    def _emit_chat_items(self, items: list[dict[str, Any]], is_initial: bool = False) -> None:
+        if not items:
+            return
+        chat_items: list[dict[str, Any]] = []
+        latest_thought: dict[str, Any] | None = None
+
+        with self._lock:
+            for item in items:
+                cid = item.get("conversation_id") or ""
+                if item.get("role") == "assistant" and cid and cid in self._conv_agents:
+                    item["agent"] = self._conv_agents[cid]
+                if item.get("kind") == "thought":
+                    self.live_thoughts[cid or "main"] = item
+                    latest_thought = item
+                else:
+                    if item.get("role") == "assistant":
+                        self.live_thoughts.pop(cid or "main", None)
+                    self.chat_history.append(item)
+                    chat_items.append(item)
+            if len(self.chat_history) > MAX_CHAT_HISTORY:
+                del self.chat_history[0 : len(self.chat_history) - MAX_CHAT_HISTORY]
+            recent_snapshot = list(self.chat_history[-40:])
+            live_thoughts_copy = dict(self.live_thoughts)
+            clients = list(self._clients)
+
+        if is_initial or len(chat_items) > 3:
+            self._push_to_clients(
+                clients,
+                json.dumps(
+                    {
+                        "type": "chat_sync",
+                        "chat_messages": recent_snapshot,
+                        "live_thoughts": live_thoughts_copy,
+                        "timestamp": time.time(),
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+            return
+
+        for item in chat_items:
+            self._push_to_clients(
+                clients,
+                json.dumps(
+                    {
+                        "type": "chat_message",
+                        "item": item,
+                        "live_thoughts": live_thoughts_copy,
+                        "timestamp": time.time(),
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+        if latest_thought and not chat_items:
+            self._push_to_clients(
+                clients,
+                json.dumps(
+                    {
+                        "type": "chat_thought",
+                        "item": latest_thought,
+                        "live_thoughts": live_thoughts_copy,
+                        "timestamp": time.time(),
+                    },
+                    ensure_ascii=False,
+                ),
+            )
+
+    def clear_chat(self) -> None:
+        with self._lock:
+            self.chat_history.clear()
+            self.live_thoughts.clear()
+            clients = list(self._clients)
+        self.tailer.reset_seen()
+        self._push_to_clients(
+            clients,
+            json.dumps(
+                {"type": "chat_sync", "chat_messages": [], "live_thoughts": {}, "timestamp": time.time()},
+                ensure_ascii=False,
+            ),
+        )
+
     def handle_incoming_event(self, data: dict[str, Any]) -> dict[str, Any]:
         """Processa eventos recebidos via POST /event ou UDP :4322."""
         source = str(data.get("source") or "mcp").lower()
@@ -622,9 +993,15 @@ class OfficeHub:
 
         raw_conv = str(data.get("conversation_id") or data.get("conversationId") or "").strip()
         conv_key: str | None = raw_conv if raw_conv else ("" if source == "hook" else None)
+        transcript_path = str(data.get("transcript_path") or data.get("transcriptPath") or "").strip()
 
         ev_type = str(data.get("type") or "").lower()
         if ev_type == "session_start":
+            if transcript_path:
+                items, is_init = self.tailer.register_and_poll(
+                    transcript_path, raw_conv, self._conv_agents.get(raw_conv, "kakashi")
+                )
+                self._emit_chat_items(items, is_initial=is_init)
             snap = self.snapshot_payload()
             with self._lock:
                 clients = list(self._clients)
@@ -689,6 +1066,11 @@ class OfficeHub:
                 cur_duration = self.turn_duration_s
             if payload is not None:
                 self._push_to_clients(clients, payload)
+            if transcript_path:
+                items, is_init = self.tailer.register_and_poll(
+                    transcript_path, raw_conv, removed_agent or self._conv_agents.get(raw_conv, "kakashi")
+                )
+                self._emit_chat_items(items, is_initial=is_init)
             return {
                 "ok": True,
                 "state": cur_state,
@@ -761,6 +1143,8 @@ class OfficeHub:
                         "file": file_rel,
                         "ts": now,
                     }
+                    if raw_conv:
+                        self._conv_agents[raw_conv] = agent
             else:
                 agent = desired_agent
 
@@ -781,6 +1165,9 @@ class OfficeHub:
             cur_sessions = len(self.sessions)
 
         self._push_to_clients(clients, payload)
+        if transcript_path:
+            items, is_init = self.tailer.register_and_poll(transcript_path, raw_conv, agent)
+            self._emit_chat_items(items, is_initial=is_init)
         return {"ok": True, "state": cur_state, "agent": agent, "active_sessions": cur_sessions}
 
     def client_count(self) -> int:
@@ -991,6 +1378,10 @@ class RepoWatcher(threading.Thread):
                         }
                     )
 
+            new_chat = self.hub.tailer.poll_all()
+            if new_chat:
+                self.hub._emit_chat_items(new_chat, is_initial=False)
+
 
 class UdpEventServer(threading.Thread):
     """Recebe datagramas UDP (<1ms) dos hooks do Antigravity e do MCP."""
@@ -1094,6 +1485,12 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 self._send_json(200, hub.health_payload(udp_port))
                 return
 
+            if path == "/chat":
+                with hub._lock:
+                    msgs = list(hub.chat_history[-40:])
+                self._send_json(200, {"chat_messages": msgs})
+                return
+
             if path == "/projects":
                 with hub._lock:
                     hub._prune_stale_sessions_unlocked(time.time())
@@ -1187,6 +1584,11 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 srv = server_ref.get("instance")
                 if srv:
                     threading.Thread(target=srv.shutdown, daemon=True).start()
+                return
+
+            if path == "/chat/clear":
+                hub.clear_chat()
+                self._send_json(200, {"ok": True})
                 return
 
             self._send_json(404, {"error": "not found"})

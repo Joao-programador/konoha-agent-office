@@ -282,6 +282,8 @@
       align-items: center;
       justify-content: center;
       overflow: auto;
+      container-type: inline-size;
+      container-name: stage;
     }
 
     .canvas-bezel {
@@ -378,8 +380,14 @@
     .status-counts {
       display: flex;
       align-items: center;
-      gap: 12px;
+      gap: 10px;
       flex-shrink: 0;
+    }
+
+    @container stage (max-width: 560px) {
+      .status-counts .count-item {
+        display: none;
+      }
     }
 
     .count-item {
@@ -444,10 +452,15 @@
     }
 
     /* =========================================================================
-       COLLAPSIBLE RIGHT PANEL (284px)
+       COLLAPSIBLE & RESIZABLE RIGHT PANEL
        ========================================================================= */
+    :root {
+      --rail-width: 340px;
+    }
+
     .inspector {
-      width: 284px;
+      position: relative;
+      width: var(--rail-width);
       height: 100%;
       min-height: 0;
       flex-shrink: 0;
@@ -459,19 +472,96 @@
       overflow: hidden;
     }
 
+    .inspector.resizing {
+      transition: none;
+    }
+
     .inspector.collapsed {
-      width: 0;
+      width: 0 !important;
       border-left-color: transparent;
       opacity: 0;
       pointer-events: none;
     }
 
+    .rail-resizer {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 6px;
+      cursor: ew-resize;
+      z-index: 6;
+      background: transparent;
+      transition: background-color 120ms ease;
+    }
+
+    .rail-resizer:hover,
+    .inspector.resizing .rail-resizer {
+      background: var(--accent-soft);
+    }
+
     .inspector-inner {
-      width: 284px;
+      width: 100%;
+      min-width: 0;
       height: 100%;
       min-height: 0;
       display: flex;
       flex-direction: column;
+    }
+
+    .rail-tabs-bar {
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .rail-tabs-bar .segmented {
+      flex: 1;
+      min-width: 0;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      padding: 3px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+    }
+
+    .seg-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-secondary);
+      border-radius: 6px;
+      height: 24px;
+      padding: 0 10px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--ink);
+      background: var(--surface-hover);
+    }
+
+    .seg-btn.active {
+      background: var(--surface);
+      border-color: var(--accent);
+      color: var(--ink);
+      font-weight: 700;
+      box-shadow: var(--shadow-xs);
+    }
+
+    [data-theme="night"] .seg-btn.active {
+      background: var(--surface-hover);
+      border-color: var(--accent);
+      color: var(--ink);
     }
 
     .inspector-panel {
@@ -482,6 +572,290 @@
       flex-direction: column;
     }
 
+    .inspector-panel[hidden] {
+      display: none;
+    }
+
+    .chat-toolbar {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+
+    .chat-filters {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-wrap: wrap;
+      min-width: 0;
+    }
+
+    .chat-chip {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink-secondary);
+      border-radius: 5px;
+      height: 22px;
+      padding: 0 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .chat-chip.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+    }
+
+    .chat-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .steps-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .steps-toggle input {
+      width: 13px;
+      height: 13px;
+      accent-color: var(--accent);
+      margin: 0;
+      cursor: pointer;
+    }
+
+    .chat-feed {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 10px 11px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .chat-empty {
+      margin: auto 0;
+      padding: 16px 12px;
+      border-radius: 8px;
+      border: 1px dashed var(--border-strong);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      font-size: 11.5px;
+      line-height: 1.45;
+      text-align: center;
+    }
+
+    .chat-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      background: var(--surface);
+    }
+
+    .chat-card.chat-user {
+      background: var(--surface-recessed);
+      border-left: 3px solid var(--border-strong);
+    }
+
+    .chat-card.chat-assistant {
+      border-left: 3px solid var(--accent);
+    }
+
+    .chat-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 10.5px;
+      color: var(--ink-muted);
+    }
+
+    .chat-author {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .chat-avatar {
+      width: 18px;
+      height: 22px;
+      border-radius: 4px;
+      background: var(--surface-recessed);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      overflow: hidden;
+      flex-shrink: 0;
+    }
+
+    .chat-avatar svg {
+      width: 15px;
+      height: 18px;
+      display: block;
+    }
+
+    .chat-md {
+      font-size: 12px;
+      line-height: 1.5;
+      color: var(--ink);
+      word-break: break-word;
+    }
+
+    .chat-md p {
+      margin: 0 0 6px;
+    }
+
+    .chat-md p:last-child {
+      margin-bottom: 0;
+    }
+
+    .chat-md h3, .chat-md h4 {
+      margin: 6px 0 4px;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .chat-md ul, .chat-md ol {
+      margin: 4px 0 6px;
+      padding-left: 17px;
+    }
+
+    .chat-md li {
+      margin-bottom: 3px;
+    }
+
+    .chat-md code {
+      font-family: "JetBrains Mono", ui-monospace, monospace;
+      font-size: 11px;
+      padding: 1px 4px;
+      border-radius: 4px;
+      background: var(--surface-recessed);
+      border: 1px solid var(--border);
+    }
+
+    .chat-md pre {
+      margin: 6px 0;
+      padding: 8px 9px;
+      border-radius: 6px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      overflow-x: auto;
+    }
+
+    .chat-md pre code {
+      padding: 0;
+      border: none;
+      background: transparent;
+      font-size: 10.5px;
+      line-height: 1.4;
+    }
+
+    .chat-md a {
+      color: var(--accent);
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+
+    .chat-md hr {
+      border: none;
+      border-top: 1px solid var(--border);
+      margin: 7px 0;
+    }
+
+    .chat-steps {
+      border-top: 1px solid var(--border);
+      padding-top: 5px;
+      margin-top: 2px;
+      font-size: 11px;
+      color: var(--ink-secondary);
+    }
+
+    .chat-steps summary {
+      cursor: pointer;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--ink-muted);
+      user-select: none;
+    }
+
+    .chat-steps summary:hover {
+      color: var(--ink);
+    }
+
+    .chat-steps-body {
+      margin-top: 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 10.5px;
+      line-height: 1.4;
+    }
+
+    .chat-tools-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .chat-tool-tag {
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      font-size: 10px;
+    }
+
+    .chat-thinking-box {
+      padding: 6px 8px;
+      border-radius: 5px;
+      background: var(--surface-recessed);
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      max-height: 160px;
+      overflow-y: auto;
+      color: var(--ink-secondary);
+    }
+
+    .chat-live-bar {
+      padding: 6px 10px;
+      border-top: 1px solid var(--border);
+      background: var(--accent-soft);
+      color: var(--ink);
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-shrink: 0;
+    }
+
+    .chat-live-bar[hidden] {
+      display: none;
+    }
+
     .sidebar-footer {
       flex-shrink: 0;
       border-top: 1px solid var(--border);
@@ -490,7 +864,7 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-      max-height: 58%;
+      max-height: 76%;
       overflow-y: auto;
     }
 
@@ -544,10 +918,10 @@
     }
 
     .test-drawer-body {
-      padding: 9px 10px 10px;
+      padding: 8px 9px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 7px;
       border-top: 1px solid var(--border);
     }
 
@@ -1123,9 +1497,13 @@
         overflow: visible;
       }
       .inspector {
-        width: 100%;
+        width: 100% !important;
         border-left: none;
         border-top: 1px solid var(--border);
+      }
+      .rail-resizer,
+      #btnWideRail {
+        display: none;
       }
       .inspector.collapsed {
         height: 0;
@@ -1741,11 +2119,50 @@
         </div>
       </main>
 
-      <!-- COLLAPSIBLE RIGHT PANEL (284px) -->
+      <!-- COLLAPSIBLE & RESIZABLE RIGHT PANEL -->
       <aside id="inspectorRail" class="inspector" aria-label="Painel lateral">
+        <div id="railResizer" class="rail-resizer" title="Arraste para redimensionar"></div>
         <div class="inspector-inner">
-          <!-- ATIVIDADE EM TEMPO REAL -->
-          <div id="panelActivity" class="inspector-panel">
+          <div class="rail-tabs-bar">
+            <div class="segmented" role="tablist">
+              <button id="tabBtnChat" type="button" class="seg-btn active" role="tab" aria-selected="true">Conversa</button>
+              <button id="tabBtnSquad" type="button" class="seg-btn" role="tab" aria-selected="false">Esquadrão</button>
+            </div>
+            <button id="btnWideRail" type="button" class="btn btn-icon" title="Alternar largura do painel (340px / 460px)" aria-label="Alternar largura do painel">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 3 21 3 21 9" />
+                <polyline points="9 21 3 21 3 15" />
+                <line x1="21" y1="3" x2="14" y2="10" />
+                <line x1="3" y1="21" x2="10" y2="14" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- ABA CONVERSA AO VIVO -->
+          <div id="panelChat" class="inspector-panel" role="tabpanel">
+            <div class="chat-toolbar">
+              <div id="chatFilterChips" class="chat-filters">
+                <button type="button" class="chat-chip active" data-chat-filter="all">Todos</button>
+              </div>
+              <div class="chat-actions">
+                <label class="steps-toggle" title="Exibir pensamentos e passos intermediários">
+                  <input id="chkShowSteps" type="checkbox" />
+                  <span>Passos</span>
+                </label>
+                <button id="btnClearChat" type="button" class="mini-btn" title="Limpar histórico de conversa">Limpar</button>
+              </div>
+            </div>
+            <div id="chatFeed" class="chat-feed">
+              <div class="chat-empty mono">Aguardando conversa do Antigravity. Assim que você enviar uma mensagem, suas perguntas e as falas exatas do agente aparecerão aqui.</div>
+            </div>
+            <div id="chatLiveBar" class="chat-live-bar mono" hidden>
+              <span class="dot dot-working"></span>
+              <span id="chatLiveText" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">Trabalhando...</span>
+            </div>
+          </div>
+
+          <!-- ABA ESQUADRÃO & EVENTOS -->
+          <div id="panelActivity" class="inspector-panel" role="tabpanel" hidden>
             <div class="section-head">
               <span>Esquadrão Ativo</span>
               <span id="squadCapLabel" class="mono">6/6</span>
@@ -1915,7 +2332,7 @@
       <div class="modal-head">
         <div class="modal-title-group">
           <h2 id="guideModalTitle" class="modal-title">Guia Completo de Uso</h2>
-          <span class="modal-counter mono">Konoha Agent Office v1.2</span>
+          <span class="modal-counter mono">Konoha Agent Office v1.3</span>
         </div>
         <button id="btnCloseGuideModal" type="button" class="btn btn-icon" title="Fechar (Esc)" aria-label="Fechar guia">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -2024,10 +2441,11 @@
         </section>
 
         <section id="guideSecPanel" class="guide-section">
-          <h3 class="guide-h3">4. Painel Lateral, Arquivos Git e Modo de Teste</h3>
+          <h3 class="guide-h3">4. Painel Lateral (Conversa e Esquadrão), Git e Modo de Teste</h3>
           <ul class="guide-list">
-            <li><strong>Esquadrão Ativo (6/6):</strong> mostra cada shinobi com o selo em tempo real (<code>Code</code>, <code>Read</code>, <code>Rev</code> ou <code>Idle</code>).</li>
-            <li><strong>Lista clicável de arquivos Git:</strong> clique na pílula <code>git N pend.</code> (na barra inferior ou na seção <em>Eventos</em>) para abrir a lista completa de arquivos modificados (<code>M</code>), novos (<code>A</code> / <code>??</code>) ou removidos (<code>D</code>).</li>
+            <li><strong>Aba Conversa (espelho do chat):</strong> mostra em tempo real suas perguntas e as <strong>falas exatas do agente no Antigravity</strong>, mantendo as ações curtas nos balões do escritório. Marque <em>Passos</em> para expandir raciocínio e ferramentas, filtre por shinobi ou ajuste a largura arrastando a borda do painel.</li>
+            <li><strong>Aba Esquadrão (visão tática):</strong> exibe os 6 ninjas ativos (<code>Code</code>, <code>Read</code>, <code>Rev</code> ou <code>Idle</code>) e o log cronológico de eventos (<code>hook</code>, <code>watcher</code>, <code>mcp</code>, <code>sse</code>, <code>sim</code>).</li>
+            <li><strong>Lista clicável de arquivos Git:</strong> clique na pílula <code>git N pend.</code> (na barra inferior ou na aba <em>Esquadrão</em>) para abrir a lista completa de arquivos modificados (<code>M</code>), novos (<code>A</code> / <code>??</code>) ou removidos (<code>D</code>).</li>
             <li><strong>Rodapé enxuto e Modo de teste:</strong> os botões reais <strong>Projeto</strong> e <strong>Encerrar</strong> ficam sempre visíveis no rodapé; a gaveta recolhida <em>Modo de teste</em> guarda os botões de simulação visual (não alteram arquivos reais) e o despacho manual (use <code>read: arquivo</code> para testar a estante).</li>
           </ul>
         </section>
@@ -2063,6 +2481,8 @@
       const STORAGE_KEY = 'agent_office_shinobi_squad_v4';
       const THEME_STORAGE_KEY = 'agent_office_theme_mode_v1';
       const NOTIFY_STORAGE_KEY = 'agent_office_notify_v1';
+      const RAIL_WIDTH_STORAGE_KEY = 'agent_office_rail_width_v1';
+      const RAIL_TAB_STORAGE_KEY = 'agent_office_rail_tab_v1';
 
       // =======================================================================
       // 1. PALETA EXATA DE 53 CORES
@@ -3014,6 +3434,12 @@
         hasServerSnapshot: false,
         inspectorOpen: true,
         compactMode: false,
+        activeRailTab: 'chat',
+        railWidth: 340,
+        chatMessages: [],
+        liveThoughts: {},
+        chatFilterAgent: 'all',
+        showChatSteps: false,
         modalOpen: false,
         projectModalOpen: false,
         gitModalOpen: false,
@@ -4121,9 +4547,222 @@
         });
 
         updateTurnTimerUI();
+        updateChatLiveBar();
 
         if (latestText) document.getElementById('latestEventText').textContent = latestText;
         if (kind) document.getElementById('latestDot').className = `dot dot-${kind}`;
+      }
+
+      function renderSafeMarkdown(raw) {
+        const src = String(raw || '').replace(/\r\n/g, '\n');
+        const codeBlocks = [];
+        const withPlaceholders = src.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (_, lang, code) => {
+          const idx = codeBlocks.length;
+          const escCode = escapeHtml(code.replace(/\n$/, ''));
+          codeBlocks.push(`<pre><code class="mono">${escCode}</code></pre>`);
+          return `\n@@CODEBLOCK_${idx}@@\n`;
+        });
+
+        function formatInline(line) {
+          let s = escapeHtml(line);
+          const inlineCodes = [];
+          s = s.replace(/`([^`\n]+)`/g, (_, code) => {
+            const idx = inlineCodes.length;
+            inlineCodes.push(`<code>${code}</code>`);
+            return `@@INLINECODE_${idx}@@`;
+          });
+          s = s.replace(/\[([^\]]+)\]\(((?:https?:\/\/|file:\/\/\/)[^)\s]+)\)/g, (_, lbl, url) => {
+            return `<a href="${url}" target="_blank" rel="noopener noreferrer">${lbl}</a>`;
+          });
+          s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+          s = s.replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
+          s = s.replace(/@@INLINECODE_(\d+)@@/g, (_, i) => inlineCodes[Number(i)] || '');
+          return s;
+        }
+
+        const lines = withPlaceholders.split('\n');
+        const out = [];
+        let inUl = false;
+        let inOl = false;
+        const closeLists = () => {
+          if (inUl) { out.push('</ul>'); inUl = false; }
+          if (inOl) { out.push('</ol>'); inOl = false; }
+        };
+
+        for (let i = 0; i < lines.length; i++) {
+          const line = lines[i];
+          const trimmed = line.trim();
+          const cbMatch = /^@@CODEBLOCK_(\d+)@@$/.exec(trimmed);
+          if (cbMatch) {
+            closeLists();
+            out.push(codeBlocks[Number(cbMatch[1])] || '');
+            continue;
+          }
+          if (!trimmed) {
+            closeLists();
+            continue;
+          }
+          if (/^---+$/.test(trimmed)) {
+            closeLists();
+            out.push('<hr />');
+            continue;
+          }
+          const hMatch = /^#{1,4}\s+(.+)$/.exec(trimmed);
+          if (hMatch) {
+            closeLists();
+            out.push(`<h4>${formatInline(hMatch[1])}</h4>`);
+            continue;
+          }
+          const ulMatch = /^(?:[-*]|\u2022)\s+(.+)$/.exec(trimmed);
+          if (ulMatch) {
+            if (inOl) { out.push('</ol>'); inOl = false; }
+            if (!inUl) { out.push('<ul>'); inUl = true; }
+            out.push(`<li>${formatInline(ulMatch[1])}</li>`);
+            continue;
+          }
+          const olMatch = /^\d+\.\s+(.+)$/.exec(trimmed);
+          if (olMatch) {
+            if (inUl) { out.push('</ul>'); inUl = false; }
+            if (!inOl) { out.push('<ol>'); inOl = true; }
+            out.push(`<li>${formatInline(olMatch[1])}</li>`);
+            continue;
+          }
+          closeLists();
+          out.push(`<p>${formatInline(trimmed)}</p>`);
+        }
+        closeLists();
+        return out.join('');
+      }
+
+      function formatMsgTime(ts) {
+        if (!ts) return '';
+        const d = new Date(Number(ts) * 1000);
+        if (Number.isNaN(d.getTime())) return '';
+        return d.toLocaleTimeString('pt-BR', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      }
+
+      function renderChatFilters() {
+        const wrap = document.getElementById('chatFilterChips');
+        if (!wrap) return;
+        const seenAgents = [];
+        state.chatMessages.forEach(m => {
+          if (m.role === 'assistant' && m.agent && !seenAgents.includes(m.agent)) {
+            seenAgents.push(m.agent);
+          }
+        });
+        if (state.chatFilterAgent !== 'all' && !seenAgents.includes(state.chatFilterAgent)) {
+          state.chatFilterAgent = 'all';
+        }
+        const chips = [{ key: 'all', label: 'Todos' }];
+        seenAgents.forEach(agId => {
+          const c = resolveCharacter(agId);
+          chips.push({ key: agId, label: c ? c.name : agId });
+        });
+        wrap.innerHTML = chips.map(ch => (
+          `<button type="button" class="chat-chip ${state.chatFilterAgent === ch.key ? 'active' : ''}" data-chat-filter="${escapeHtml(ch.key)}">${escapeHtml(ch.label)}</button>`
+        )).join('');
+        wrap.querySelectorAll('[data-chat-filter]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.chatFilterAgent = btn.dataset.chatFilter || 'all';
+            renderChatFilters();
+            renderChatFeed();
+          });
+        });
+      }
+
+      function updateChatLiveBar() {
+        const bar = document.getElementById('chatLiveBar');
+        const txt = document.getElementById('chatLiveText');
+        if (!bar || !txt) return;
+        const working = state.agents.filter(a => a.state === 'WORKING');
+        const thoughts = Object.values(state.liveThoughts || {});
+        if (working.length === 0 && thoughts.length === 0) {
+          bar.hidden = true;
+          return;
+        }
+        const parts = [];
+        if (working.length > 0) {
+          parts.push(working.map(a => `${a.char.name}: ${a.taskText || 'trabalhando'}`).join(' · '));
+        }
+        if (state.showChatSteps && thoughts.length > 0) {
+          const latest = thoughts[thoughts.length - 1];
+          if (latest && latest.thinking) {
+            parts.push(`[pensando] ${latest.thinking.slice(0, 80)}`);
+          }
+        }
+        txt.textContent = parts.join(' | ') || 'Trabalhando...';
+        bar.hidden = false;
+      }
+
+      function renderChatFeed() {
+        renderChatFilters();
+        const feed = document.getElementById('chatFeed');
+        if (!feed) return;
+        const filtered = state.chatMessages.filter(m => {
+          if (state.chatFilterAgent === 'all') return true;
+          return m.role === 'user' || m.agent === state.chatFilterAgent;
+        });
+
+        if (filtered.length === 0) {
+          feed.innerHTML = '<div class="chat-empty mono">Aguardando conversa do Antigravity. Assim que você enviar uma mensagem, suas perguntas e as falas exatas do agente aparecerão aqui.</div>';
+          updateChatLiveBar();
+          return;
+        }
+
+        const wasNearBottom = (feed.scrollHeight - feed.scrollTop - feed.clientHeight) < 80;
+        feed.innerHTML = filtered.map(item => {
+          const isUser = item.role === 'user';
+          const charObj = isUser ? null : resolveCharacter(item.agent || 'kakashi');
+          const authorName = isUser ? 'Você' : (charObj ? charObj.name : (item.agent || 'Agente'));
+          const avatarHtml = isUser ? '' : (charObj && SPRITE_SVG[charObj.id] ? `<span class="chat-avatar">${SPRITE_SVG[charObj.id]}</span>` : '');
+          const tStr = formatMsgTime(item.timestamp);
+
+          let stepsHtml = '';
+          const hasThink = Boolean(item.thinking && String(item.thinking).trim());
+          const hasTools = Array.isArray(item.tools) && item.tools.length > 0;
+          if (!isUser && (hasThink || hasTools)) {
+            const countLabel = hasTools
+              ? (item.tools.length === 1 ? '1 ferramenta' : `${item.tools.length} ferramentas`)
+              : 'raciocínio';
+            const toolsBlock = hasTools
+              ? `<div class="chat-tools-row">${item.tools.map(t => `<span class="chat-tool-tag mono">${escapeHtml(t)}</span>`).join('')}</div>`
+              : '';
+            const thinkBlock = hasThink
+              ? `<div class="chat-thinking-box mono">${escapeHtml(item.thinking)}</div>`
+              : '';
+            stepsHtml = `
+              <details class="chat-steps" ${state.showChatSteps ? 'open' : ''}>
+                <summary>Raciocínio e passos (${escapeHtml(countLabel)})</summary>
+                <div class="chat-steps-body">${toolsBlock}${thinkBlock}</div>
+              </details>
+            `;
+          }
+
+          return `
+            <article class="chat-card ${isUser ? 'chat-user' : 'chat-assistant'}">
+              <div class="chat-head">
+                <span class="chat-author">${avatarHtml}<span>${escapeHtml(authorName)}</span></span>
+                <span class="mono">${escapeHtml(tStr)}</span>
+              </div>
+              <div class="chat-md">${renderSafeMarkdown(item.text || '')}</div>
+              ${stepsHtml}
+            </article>
+          `;
+        }).join('');
+
+        if (wasNearBottom || state.activeRailTab === 'chat') {
+          feed.scrollTop = feed.scrollHeight;
+        }
+        updateChatLiveBar();
+      }
+
+      function appendOrUpdateChatItem(item) {
+        if (!item || !item.id) return;
+        const idx = state.chatMessages.findIndex(m => m.id === item.id);
+        if (idx >= 0) state.chatMessages[idx] = item;
+        else state.chatMessages.push(item);
+        if (state.chatMessages.length > 60) state.chatMessages.splice(0, state.chatMessages.length - 60);
+        renderChatFeed();
       }
 
       function syncSquadUI() {
@@ -4305,8 +4944,30 @@
               const src = data.source || 'server';
               applyServerMetadata(data);
 
+              if (Array.isArray(data.chat_messages)) {
+                state.chatMessages = data.chat_messages;
+              }
+              if (data.live_thoughts && typeof data.live_thoughts === 'object') {
+                state.liveThoughts = data.live_thoughts;
+              }
+
+              if (evType === 'chat_sync') {
+                renderChatFeed();
+                return;
+              }
+              if (evType === 'chat_message') {
+                if (data.item) appendOrUpdateChatItem(data.item);
+                else renderChatFeed();
+                return;
+              }
+              if (evType === 'chat_thought') {
+                updateChatLiveBar();
+                return;
+              }
+
               if (evType === 'snapshot') {
                 state.hasServerSnapshot = true;
+                renderChatFeed();
                 if (Array.isArray(data.active_sessions) && data.active_sessions.length > 0) {
                   state.agents.forEach(freeAgentToIdle);
                   data.active_sessions.forEach(sess => {
@@ -4813,6 +5474,94 @@
         applyProjectChange({ root: val });
       });
 
+      function setRailTab(tab, persist) {
+        const valid = tab === 'squad' ? 'squad' : 'chat';
+        state.activeRailTab = valid;
+        const isChat = valid === 'chat';
+        document.getElementById('tabBtnChat').classList.toggle('active', isChat);
+        document.getElementById('tabBtnChat').setAttribute('aria-selected', String(isChat));
+        document.getElementById('tabBtnSquad').classList.toggle('active', !isChat);
+        document.getElementById('tabBtnSquad').setAttribute('aria-selected', String(!isChat));
+        document.getElementById('panelChat').hidden = !isChat;
+        document.getElementById('panelActivity').hidden = isChat;
+        if (isChat) {
+          const feed = document.getElementById('chatFeed');
+          if (feed) feed.scrollTop = feed.scrollHeight;
+        }
+        if (persist !== false) {
+          try { if (window.localStorage) window.localStorage.setItem(RAIL_TAB_STORAGE_KEY, valid); } catch (_) {}
+        }
+      }
+
+      function applyRailWidth(pxVal, persist) {
+        const maxDynamic = Math.max(300, Math.min(560, window.innerWidth - 460));
+        const clamped = Math.max(270, Math.min(maxDynamic, Math.round(Number(pxVal) || 340)));
+        state.railWidth = clamped;
+        document.documentElement.style.setProperty('--rail-width', `${clamped}px`);
+        const wideBtn = document.getElementById('btnWideRail');
+        if (wideBtn) wideBtn.classList.toggle('btn-active', clamped >= 420);
+        if (persist) {
+          try { if (window.localStorage) window.localStorage.setItem(RAIL_WIDTH_STORAGE_KEY, String(clamped)); } catch (_) {}
+        }
+      }
+
+      function initRailControls() {
+        let savedTab = 'chat';
+        let savedWidth = 340;
+        try {
+          if (window.localStorage) {
+            const t = window.localStorage.getItem(RAIL_TAB_STORAGE_KEY);
+            if (t === 'chat' || t === 'squad') savedTab = t;
+            const w = Number(window.localStorage.getItem(RAIL_WIDTH_STORAGE_KEY));
+            if (w >= 270 && w <= 560) savedWidth = w;
+          }
+        } catch (_) {}
+        applyRailWidth(savedWidth, false);
+        setRailTab(savedTab, false);
+
+        const resizer = document.getElementById('railResizer');
+        const rail = document.getElementById('inspectorRail');
+        if (resizer && rail) {
+          let dragging = false;
+          resizer.addEventListener('mousedown', (e) => {
+            e.preventDefault();
+            dragging = true;
+            rail.classList.add('resizing');
+          });
+          window.addEventListener('mousemove', (e) => {
+            if (!dragging) return;
+            const nextW = window.innerWidth - e.clientX;
+            applyRailWidth(nextW, false);
+          });
+          window.addEventListener('mouseup', () => {
+            if (!dragging) return;
+            dragging = false;
+            rail.classList.remove('resizing');
+            applyRailWidth(state.railWidth, true);
+          });
+        }
+      }
+
+      document.getElementById('tabBtnChat').addEventListener('click', () => setRailTab('chat', true));
+      document.getElementById('tabBtnSquad').addEventListener('click', () => setRailTab('squad', true));
+      document.getElementById('btnWideRail').addEventListener('click', () => {
+        const nextW = state.railWidth >= 420 ? 340 : 460;
+        applyRailWidth(nextW, true);
+        playClickTone(620);
+      });
+      document.getElementById('chkShowSteps').addEventListener('change', (e) => {
+        state.showChatSteps = Boolean(e.target.checked);
+        renderChatFeed();
+      });
+      document.getElementById('btnClearChat').addEventListener('click', async () => {
+        state.chatMessages = [];
+        state.liveThoughts = {};
+        renderChatFeed();
+        if (state.sseConnected) {
+          try { await fetch('/chat/clear', { method: 'POST', body: '{}' }); } catch (_) {}
+        }
+      });
+
       document.getElementById('btnTheme').addEventListener('click', cycleThemeMode);
       document.getElementById('btnNotify').addEventListener('click', toggleNotify);
       document.getElementById('btnSound').addEventListener('click', toggleSound);
@@ -4934,9 +5683,11 @@
       function init() {
         initThemeMode();
         initNotifyState();
+        initRailControls();
         rebuildActiveAgents();
         syncProjectUI();
-        addLog('Sistema', 'Agent Office v1.2 pronto (25 sprites 20x24)', 'idle', 'init');
+        renderChatFeed();
+        addLog('Sistema', 'Agent Office v1.3 pronto (25 sprites 20x24)', 'idle', 'init');
         connectSSE();
         setInterval(updateTurnTimerUI, 500);
         // Demonstração inicial apenas se não houver servidor SSE respondendo

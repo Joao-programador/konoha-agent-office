@@ -40,11 +40,13 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
     cwd = hook_data.get("cwd") or ""
     workspaces = hook_data.get("workspacePaths")
     conversation_id = str(hook_data.get("conversationId") or hook_data.get("conversation_id") or "")
+    transcript_path = str(hook_data.get("transcriptPath") or hook_data.get("transcript_path") or "")
     base_ctx: dict[str, Any] = {
         "source": "hook",
         "cwd": cwd,
         "workspacePaths": workspaces if isinstance(workspaces, list) else [],
         "conversation_id": conversation_id,
+        "transcript_path": transcript_path,
     }
 
     if event_name == "SessionStart":
