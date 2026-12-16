@@ -1,0 +1,1090 @@
+#!/usr/bin/env python3
+"""Konoha Agent Office — servidor local HTTP/SSE + listener UDP (Python stdlib)."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import queue
+import re
+import socket
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+DEFAULT_HTTP_PORT = int(os.environ.get("AGENT_OFFICE_PORT", "4321"))
+DEFAULT_UDP_PORT = int(os.environ.get("AGENT_OFFICE_UDP_PORT", "4322"))
+MAX_WATCH_FILES = 6000
+MAX_RECENT_PROJECTS = 8
+CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+IGNORE_DIRS = {
+    ".git",
+    ".agent-office",
+    ".planning",
+    "__pycache__",
+    ".venv",
+    "venv",
+    "env",
+    "node_modules",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    "dist",
+    "build",
+    "target",
+    "coverage",
+    ".next",
+    ".nuxt",
+    ".idea",
+    ".vscode",
+    ".gemini",
+}
+
+GENERAL_AGENTS = ["naruto", "itachi", "sasuke", "kakashi", "shikamaru", "rocklee"]
+
+# Mapeamento completo alinhado 1:1 com os 25 personagens de index.html
+CHARACTER_ALIASES: dict[str, tuple[str, ...]] = {
+    "naruto": ("01_naruto", "naruto"),
+    "sasuke": ("02_sasuke", "sasuke"),
+    "kakashi": ("03_kakashi", "kakashi"),
+    "hashirama": ("04_hashirama", "hashirama"),
+    "tsunade": ("05_tsunade", "tsunade"),
+    "orochimaru": ("06_orochimaru", "orochimaru"),
+    "minato": ("07_minato", "minato"),
+    "gaara": ("08_gaara", "gaara"),
+    "shikamaru": ("09_shikamaru", "shikamaru"),
+    "hinata": ("10_hinata_lilas", "hinata_lilas", "hinata"),
+    "rocklee": ("11_rock_lee", "rock_lee", "rock lee", "rocklee"),
+    "sai": ("12_sai", "sai"),
+    "itachi": ("13_akatsuki", "akatsuki", "itachi"),
+    "tenten": ("14_hinata_bege", "hinata_bege", "hinata bege", "tenten"),
+    "kabuto": ("15_kabuto", "kabuto"),
+    "mightguy": ("16_might_guy", "might_guy", "might guy", "mightguy"),
+    "tobirama": ("17_tobirama", "tobirama"),
+    "jiraiya": ("18_sabio_pintura", "sabio", "sabio pintura", "jiraiya"),
+    "konan": ("19_konan", "konan"),
+    "neji": ("20_neji", "neji"),
+    "kaguya": ("21_kaguya", "kaguya"),
+    "yamato": ("22_tobirama_azul", "tobirama_azul", "tobirama azul", "yamato"),
+    "obito": ("23_shinobi_faixa", "shinobi_faixa", "shinobi faixa", "obito"),
+    "killerbee": ("24_killer_b", "killer_b", "killer b", "killerbee"),
+    "karin": ("25_sarada", "sarada", "karin"),
+}
+
+_RE_TEST_PATH = re.compile(
+    r"(?:^|/)(?:tests?|__tests__|spec)(?:/|$)|(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(?:spec|test)\.[^/]+|conftest\.py|pytest\.ini)$"
+)
+_RE_SECURITY_PATH = re.compile(
+    r"(?:^|[/._-])(?:auth|oauth|jwt|security|crypto|rbac|acl|perms?|permissions?|secrets?)(?:[/._-]|$)"
+)
+_RE_INFRA_PATH = re.compile(
+    r"(?:^|/)(?:\.github|infra|deploy|ci|cd|k8s|helm|terraform|ansible)(?:/|$)"
+)
+_RE_UI_PATH = re.compile(
+    r"(?:^|/)(?:ui|ux|views|templates|components|styles|frontend)(?:/|$)|(?:^|/)ui[_.-]"
+)
+_RE_ML_PATH = re.compile(
+    r"(?:^|/)(?:ml|ai|data|datasets?|train|training|eval|notebooks?|analytics)(?:/|$)|(?:^|/|_)(?:train|predict|dataset|forecast)(?:_|\.)"
+)
+_RE_DB_PATH = re.compile(
+    r"(?:^|/)(?:migrations?|alembic|db|database|schemas?|models?)(?:/|$)|(?:^|/)(?:schema|models|database)\."
+)
+_RE_DOCS_PATH = re.compile(
+    r"(?:^|/)(?:docs?|documentation)(?:/|$)"
+)
+
+MANIFEST_JSON = json.dumps(
+    {
+        "name": "Konoha Agent Office",
+        "short_name": "Agent Office",
+        "description": "Escritório pixel art em tempo real para acompanhar agentes no Antigravity.",
+        "start_url": "/",
+        "display": "standalone",
+        "background_color": "#141312",
+        "theme_color": "#C85A28",
+        "icons": [
+            {
+                "src": "/icon.svg",
+                "sizes": "any",
+                "type": "image/svg+xml",
+                "purpose": "any maskable",
+            }
+        ],
+    },
+    ensure_ascii=False,
+).encode("utf-8")
+
+ICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">'
+    '<rect width="64" height="64" rx="14" fill="#1C1A18"/>'
+    '<rect x="4" y="4" width="56" height="56" rx="11" fill="none" stroke="#C85A28" stroke-width="2.5"/>'
+    '<path d="M32 32c0-3.5 2.8-6.2 6.2-6.2s6.3 2.7 6.3 6.2c0 7-5.6 12.5-12.5 12.5-9 0-16.2-7.3-16.2-16.2 '
+    '0-10.4 8.4-18.8 18.8-18.8 11 0 19.9 8.9 19.9 19.9" '
+    'fill="none" stroke="#E07340" stroke-width="4.5" stroke-linecap="round"/>'
+    '<path d="M16 38.5L9.5 52.5 23.5 46" fill="none" stroke="#F5CAA3" stroke-width="4" '
+    'stroke-linecap="round" stroke-linejoin="round"/>'
+    "</svg>"
+).encode("utf-8")
+
+
+def _strip_accents(value: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", value)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+
+
+def _build_alias_lookup() -> dict[str, str]:
+    lookup: dict[str, str] = {}
+    for canonical, aliases in CHARACTER_ALIASES.items():
+        lookup[canonical] = canonical
+        for raw in aliases:
+            norm = _strip_accents(raw).strip().lower()
+            lookup[norm] = canonical
+            lookup[norm.replace(" ", "_")] = canonical
+            lookup[norm.replace(" ", "").replace("_", "").replace("-", "")] = canonical
+    return lookup
+
+
+_ALIAS_LOOKUP = _build_alias_lookup()
+
+
+def normalize_agent_id(ref: Any) -> str | None:
+    """Resolve id, spriteId, alias ou nome de exibição para um dos 25 IDs canônicos."""
+    if not ref:
+        return None
+    raw = _strip_accents(str(ref)).strip().lower()
+    if not raw or raw == "auto":
+        return None
+    if raw in _ALIAS_LOOKUP:
+        return _ALIAS_LOOKUP[raw]
+    compact = raw.replace(" ", "").replace("_", "").replace("-", "")
+    return _ALIAS_LOOKUP.get(compact)
+
+
+def pick_agent_for_file(rel_path: str) -> str:
+    """Escolhe um shinobi coerente com o caminho/extensão do arquivo alterado."""
+    lower = rel_path.lower().replace("\\", "/")
+    name = lower.rsplit("/", 1)[-1]
+    ext = Path(name).suffix
+
+    if _RE_TEST_PATH.search(lower):
+        return "hinata"
+    if _RE_SECURITY_PATH.search(lower):
+        return "orochimaru"
+    if (
+        name in {"dockerfile", "makefile", "procfile", "jenkinsfile", "vagrantfile"}
+        or name.startswith(("docker-compose", ".dockerignore"))
+        or ext in {".ps1", ".bat", ".cmd", ".vbs", ".sh", ".bash", ".tf"}
+        or _RE_INFRA_PATH.search(lower)
+    ):
+        return "minato"
+    if ext in {".css", ".scss", ".sass", ".less", ".html", ".htm", ".svg", ".jsx", ".tsx", ".vue", ".svelte"} or _RE_UI_PATH.search(lower):
+        return "konan"
+    if (
+        ext in {".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".json", ".jsonc"}
+        or name.startswith(".env")
+        or name in {".gitignore", ".gitattributes", ".editorconfig"}
+    ):
+        return "tenten"
+    if ext in {".ipynb", ".parquet", ".csv", ".tsv", ".feather", ".arrow"} or _RE_ML_PATH.search(lower):
+        return "kaguya"
+    if ext in {".sql", ".db", ".sqlite", ".sqlite3", ".prisma"} or _RE_DB_PATH.search(lower):
+        return "gaara"
+    if ext in {".md", ".mdx", ".rst", ".txt", ".adoc"} or _RE_DOCS_PATH.search(lower) or name.split(".", 1)[0] in {"readme", "license", "changelog"}:
+        return "sai"
+
+    idx = int(hashlib.md5(lower.encode("utf-8")).hexdigest(), 16) % len(GENERAL_AGENTS)
+    return GENERAL_AGENTS[idx]
+
+
+def _is_broad_container(path: Path) -> bool:
+    """Evita monitorar diretórios amplos demais (ex.: raiz do disco, HOME ou pasta pai de projetos)."""
+    try:
+        resolved = path.resolve()
+    except OSError:
+        return True
+    home = Path.home().resolve()
+    if resolved == resolved.parent or resolved == home:
+        return True
+    if resolved.name.lower() in {"desktop", "área de trabalho", "projetos", "projects", "documents", "documentos"}:
+        if not (resolved / ".git").exists():
+            return True
+    return False
+
+
+def resolve_project_root(candidate: str | Path | None, workspace_paths: list[str] | None = None) -> Path | None:
+    """Encontra a raiz Git (ou pasta do workspace) a partir de cwd/workspacePaths."""
+    candidates: list[Path] = []
+    if workspace_paths:
+        for wp in workspace_paths:
+            if wp:
+                candidates.append(Path(wp))
+    if candidate:
+        candidates.append(Path(candidate))
+
+    for raw_path in candidates:
+        try:
+            p = raw_path.resolve()
+        except OSError:
+            continue
+        if p.is_file():
+            p = p.parent
+        if not p.is_dir():
+            continue
+
+        # Sobe até encontrar .git (parando antes da raiz/HOME)
+        cur = p
+        home = Path.home().resolve()
+        while cur != cur.parent and cur != home:
+            if (cur / ".git").exists():
+                return cur
+            cur = cur.parent
+
+        if not _is_broad_container(p):
+            return p
+    return None
+
+
+def _run_git(root: Path, args: list[str]) -> tuple[int, str]:
+    try:
+        proc = subprocess.run(
+            ["git", *args],
+            cwd=str(root),
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+            creationflags=CREATE_NO_WINDOW,
+        )
+        return proc.returncode, proc.stdout
+    except (OSError, subprocess.SubprocessError):
+        return 1, ""
+
+
+def inspect_git(root: Path | None) -> tuple[int, str]:
+    """Retorna (dirty_count, branch_name) do repositório ou (0, '')."""
+    if not root or not root.is_dir():
+        return 0, ""
+    rc, out = _run_git(root, ["status", "--porcelain"])
+    if rc != 0:
+        return 0, ""
+    dirty = sum(1 for line in out.splitlines() if line.strip())
+    rc_br, out_br = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
+    branch = out_br.strip() if rc_br == 0 else ""
+    return dirty, branch
+
+
+class OfficeHub:
+    """Gerencia clientes SSE conectados, projeto ativo e estado do escritório."""
+
+    def __init__(
+        self,
+        root: Path | None,
+        data_dir: Path,
+        idle_seconds: float = 15.0,
+        auto_follow: bool = True,
+    ) -> None:
+        self.root = root.resolve() if root else None
+        self.data_dir = data_dir
+        self.idle_seconds = idle_seconds
+        self.auto_follow = auto_follow
+        self.started_at = time.time()
+        self._lock = threading.Lock()
+        self._clients: set[queue.Queue[str]] = set()
+        self.state = "idle"
+        self.last_activity = 0.0
+        self.dirty_count, self.branch = inspect_git(self.root)
+        self.root_generation = 0
+        self.active_agents: dict[str, dict[str, Any]] = {}
+        self.recent_projects: list[str] = self._load_recent_projects()
+        if self.root:
+            self._record_recent_unlocked(self.root)
+        self.last_event: dict[str, Any] = self._build_event(
+            event_type="snapshot",
+            state="idle",
+            message="Escritório conectado" if self.root else "Aguardando atividade do Antigravity",
+            source="server",
+        )
+
+    def _recent_file(self) -> Path:
+        return self.data_dir / "recent_projects.json"
+
+    def _load_recent_projects(self) -> list[str]:
+        try:
+            raw = self._recent_file().read_text(encoding="utf-8")
+            items = json.loads(raw)
+            if isinstance(items, list):
+                valid = []
+                for item in items:
+                    p = Path(str(item))
+                    if p.is_dir() and str(p) not in valid:
+                        valid.append(str(p))
+                return valid[:MAX_RECENT_PROJECTS]
+        except (OSError, json.JSONDecodeError):
+            pass
+        return []
+
+    def _save_recent_projects_unlocked(self) -> None:
+        try:
+            self.data_dir.mkdir(parents=True, exist_ok=True)
+            self._recent_file().write_text(
+                json.dumps(self.recent_projects, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def _record_recent_unlocked(self, path: Path) -> None:
+        p_str = str(path.resolve())
+        if p_str in self.recent_projects:
+            self.recent_projects.remove(p_str)
+        self.recent_projects.insert(0, p_str)
+        self.recent_projects = self.recent_projects[:MAX_RECENT_PROJECTS]
+        self._save_recent_projects_unlocked()
+
+    def project_name(self) -> str:
+        if not self.root:
+            return "Aguardando projeto"
+        return self.root.name or str(self.root)
+
+    def _build_event(
+        self,
+        *,
+        event_type: str,
+        state: str,
+        message: str,
+        source: str,
+        agent: str = "",
+        file_rel: str = "",
+    ) -> dict[str, Any]:
+        return {
+            "type": event_type,
+            "state": state,
+            "agent": agent,
+            "file": file_rel,
+            "message": message[:80],
+            "source": source,
+            "dirty_files": self.dirty_count,
+            "project": self.project_name(),
+            "branch": self.branch,
+            "root": str(self.root) if self.root else "",
+            "timestamp": time.time(),
+        }
+
+    def snapshot_payload(self) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "type": "snapshot",
+                "state": self.state,
+                "agent": self.last_event.get("agent", ""),
+                "file": self.last_event.get("file", ""),
+                "message": self.last_event.get("message", "Escritório conectado"),
+                "source": "server",
+                "dirty_files": self.dirty_count,
+                "project": self.project_name(),
+                "branch": self.branch,
+                "root": str(self.root) if self.root else "",
+                "auto_follow": self.auto_follow,
+                "recent_projects": list(self.recent_projects),
+                "timestamp": time.time(),
+            }
+
+    def subscribe(self) -> queue.Queue[str]:
+        q: queue.Queue[str] = queue.Queue(maxsize=64)
+        with self._lock:
+            self._clients.add(q)
+        snap = self.snapshot_payload()
+        q.put_nowait(json.dumps(snap, ensure_ascii=False))
+        return q
+
+    def unsubscribe(self, q: queue.Queue[str]) -> None:
+        with self._lock:
+            self._clients.discard(q)
+
+    def _push_to_clients(self, clients: list[queue.Queue[str]], payload: str) -> None:
+        for q in clients:
+            try:
+                q.put_nowait(payload)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                    q.put_nowait(payload)
+                except queue.Empty:
+                    pass
+
+    def broadcast(self, event: dict[str, Any]) -> None:
+        event.setdefault("timestamp", time.time())
+        ev_type = str(event.get("type") or "").lower()
+        state = str(event.get("state") or ev_type or "idle").lower()
+        now = time.time()
+
+        with self._lock:
+            is_meta_sync = ev_type in {"git_sync", "project_change"}
+            if not is_meta_sync:
+                if state in {"working", "file_change", "file_changed"}:
+                    self.state = "working"
+                    self.last_activity = now
+                    ag = event.get("agent")
+                    if ag:
+                        self.active_agents[ag] = {"task": event.get("message", ""), "ts": now}
+                elif state == "review":
+                    self.state = "review"
+                    if event.get("source") == "mcp":
+                        self.last_activity = now
+                elif state == "idle":
+                    self.state = "idle"
+                    self.active_agents.clear()
+                    if event.get("source") == "mcp":
+                        self.last_activity = now
+
+            event.setdefault("dirty_files", self.dirty_count)
+            event.setdefault("project", self.project_name())
+            event.setdefault("branch", self.branch)
+            event.setdefault("root", str(self.root) if self.root else "")
+            if not is_meta_sync:
+                self.last_event = event
+            payload = json.dumps(event, ensure_ascii=False)
+            clients = list(self._clients)
+
+        self._push_to_clients(clients, payload)
+
+    def set_root(self, new_root: Path, *, source: str = "server", announce: bool = True) -> bool:
+        try:
+            resolved = new_root.resolve()
+        except OSError:
+            return False
+        if not resolved.is_dir():
+            return False
+
+        with self._lock:
+            changed = self.root != resolved
+            self.root = resolved
+            self._record_recent_unlocked(resolved)
+            if changed:
+                self.root_generation += 1
+        if not changed:
+            return False
+
+        dirty, branch = inspect_git(resolved)
+        with self._lock:
+            self.dirty_count = dirty
+            self.branch = branch
+
+        if announce:
+            self.broadcast(
+                self._build_event(
+                    event_type="project_change",
+                    state=self.state,
+                    agent="kakashi",
+                    message=f"Projeto ativo: {resolved.name}",
+                    source=source,
+                )
+            )
+        return True
+
+    def handle_incoming_event(self, data: dict[str, Any]) -> dict[str, Any]:
+        """Processa eventos recebidos via POST /event ou UDP :4322."""
+        source = str(data.get("source") or "mcp").lower()
+        cwd = data.get("cwd")
+        workspaces = data.get("workspacePaths")
+        if not isinstance(workspaces, list):
+            ws = data.get("workspace")
+            workspaces = [ws] if isinstance(ws, str) and ws else None
+
+        if (self.auto_follow or self.root is None) and (cwd or workspaces):
+            detected = resolve_project_root(cwd, workspaces)
+            if detected:
+                self.set_root(detected, source=source, announce=(self.root is None or detected != self.root))
+
+        ev_type = str(data.get("type") or "").lower()
+        if ev_type == "session_start":
+            snap = self.snapshot_payload()
+            with self._lock:
+                clients = list(self._clients)
+            self._push_to_clients(clients, json.dumps(snap, ensure_ascii=False))
+            return {"ok": True, "state": self.state}
+
+        if ev_type == "turn_done":
+            dirty, branch = inspect_git(self.root)
+            with self._lock:
+                self.dirty_count = dirty
+                self.branch = branch
+                prev_state = self.state
+            if dirty > 0:
+                self.broadcast(
+                    self._build_event(
+                        event_type="review",
+                        state="review",
+                        agent="sasuke",
+                        message=f"{dirty} arquivo(s) para revisar",
+                        source=source,
+                    )
+                )
+            elif prev_state != "idle":
+                self.broadcast(
+                    self._build_event(
+                        event_type="idle",
+                        state="idle",
+                        message="Tarefa concluída · pausa para café",
+                        source=source,
+                    )
+                )
+            return {"ok": True, "state": self.state, "dirty_files": dirty}
+
+        state = str(data.get("state") or ev_type or "working").lower()
+        if state in {"file_change", "file_changed"}:
+            state = "working"
+        if state not in {"working", "review", "idle"}:
+            state = "working"
+
+        file_rel = str(data.get("file") or "").replace("\\", "/").strip()
+        if file_rel and self.root:
+            try:
+                p = Path(file_rel)
+                if p.is_absolute():
+                    file_rel = os.path.relpath(p, self.root).replace("\\", "/")
+            except (ValueError, OSError):
+                pass
+
+        agent = normalize_agent_id(data.get("agent"))
+        if not agent:
+            if file_rel:
+                agent = pick_agent_for_file(file_rel)
+            elif state == "review":
+                agent = "sasuke"
+            else:
+                agent = "kakashi"
+
+        message = str(data.get("message") or "").strip()
+        if not message:
+            if file_rel:
+                message = f"Editando {file_rel.rsplit('/', 1)[-1]}"
+            elif state == "review":
+                message = "Pronto para revisão"
+            elif state == "idle":
+                message = "Pausa para café"
+            else:
+                message = "Trabalhando..."
+
+        if state == "working" and self.root:
+            dirty, branch = inspect_git(self.root)
+            with self._lock:
+                self.dirty_count = dirty
+                self.branch = branch
+
+        self.broadcast(
+            self._build_event(
+                event_type="file_change" if file_rel else state,
+                state=state,
+                agent=agent,
+                file_rel=file_rel,
+                message=message,
+                source=source,
+            )
+        )
+        return {"ok": True, "state": self.state}
+
+    def client_count(self) -> int:
+        with self._lock:
+            return len(self._clients)
+
+    def health_payload(self, udp_port: int) -> dict[str, Any]:
+        with self._lock:
+            return {
+                "status": "ok",
+                "pid": os.getpid(),
+                "state": self.state,
+                "clients": len(self._clients),
+                "root": str(self.root) if self.root else "",
+                "project": self.project_name(),
+                "branch": self.branch,
+                "dirty_files": self.dirty_count,
+                "auto_follow": self.auto_follow,
+                "udp_port": udp_port,
+                "uptime_s": round(time.time() - self.started_at, 1),
+            }
+
+
+class RepoWatcher(threading.Thread):
+    """Monitora arquivos do projeto ativo e transições working <-> review <-> idle."""
+
+    def __init__(self, hub: OfficeHub, poll_interval: float = 1.0) -> None:
+        super().__init__(daemon=True)
+        self.hub = hub
+        self.poll_interval = poll_interval
+        self._stop_event = threading.Event()
+        self._mtimes: dict[str, float] = {}
+        self._tracked_generation = -1
+        self._last_git_check = 0.0
+
+    def stop(self) -> None:
+        self._stop_event.set()
+
+    def _scan_files(self, root: Path | None) -> dict[str, float]:
+        if not root or not root.is_dir():
+            return {}
+        snapshot: dict[str, float] = {}
+        root_str = str(root)
+        count = 0
+        for dirpath, dirnames, filenames in os.walk(root_str):
+            dirnames[:] = [d for d in dirnames if d not in IGNORE_DIRS and not d.startswith(".git")]
+            for fname in filenames:
+                full_path = os.path.join(dirpath, fname)
+                try:
+                    mtime = os.path.getmtime(full_path)
+                except OSError:
+                    continue
+                rel = os.path.relpath(full_path, root_str).replace("\\", "/")
+                snapshot[rel] = mtime
+                count += 1
+                if count >= MAX_WATCH_FILES:
+                    return snapshot
+        return snapshot
+
+    def run(self) -> None:
+        while not self._stop_event.is_set():
+            self._stop_event.wait(self.poll_interval)
+            if self._stop_event.is_set():
+                break
+
+            now = time.time()
+            with self.hub._lock:
+                root = self.hub.root
+                gen = self.hub.root_generation
+                state = self.hub.state
+                last_activity = self.hub.last_activity
+                prev_dirty = self.hub.dirty_count
+                prev_branch = self.hub.branch
+
+            if gen != self._tracked_generation:
+                self._mtimes = self._scan_files(root)
+                self._tracked_generation = gen
+                self._last_git_check = 0.0
+
+            if root:
+                current = self._scan_files(root)
+                changed = [
+                    rel
+                    for rel, mtime in current.items()
+                    if rel not in self._mtimes or mtime > self._mtimes[rel]
+                ]
+                self._mtimes = current
+
+                if changed and (now - self._last_git_check) >= 1.5:
+                    dirty, branch = inspect_git(root)
+                    with self.hub._lock:
+                        self.hub.dirty_count = dirty
+                        self.hub.branch = branch
+                    self._last_git_check = now
+
+                for rel in changed[:6]:
+                    agent = pick_agent_for_file(rel)
+                    short_name = rel.rsplit("/", 1)[-1]
+                    self.hub.broadcast(
+                        {
+                            "type": "file_change",
+                            "state": "working",
+                            "file": rel,
+                            "agent": agent,
+                            "message": f"Editando {short_name}",
+                            "source": "watcher",
+                        }
+                    )
+
+                if now - self._last_git_check >= 4.0:
+                    dirty, branch = inspect_git(root)
+                    with self.hub._lock:
+                        self.hub.dirty_count = dirty
+                        self.hub.branch = branch
+                    self._last_git_check = now
+
+                    # Se estava em revisão e o usuário fez commit/limpeza, volta para idle
+                    if state == "review" and prev_dirty > 0 and dirty == 0:
+                        self.hub.broadcast(
+                            {
+                                "type": "idle",
+                                "state": "idle",
+                                "dirty_files": 0,
+                                "message": "Repositório limpo · pausa para café",
+                                "source": "watcher",
+                            }
+                        )
+                        continue
+                    if dirty != prev_dirty or branch != prev_branch:
+                        self.hub.broadcast(
+                            {
+                                "type": "git_sync",
+                                "state": state,
+                                "agent": self.hub.last_event.get("agent", ""),
+                                "dirty_files": dirty,
+                                "message": (
+                                    f"{dirty} arquivo(s) pendentes"
+                                    if dirty > 0
+                                    else "Repositório limpo"
+                                ),
+                                "source": "watcher",
+                            }
+                        )
+
+            with self.hub._lock:
+                state = self.hub.state
+                last_activity = self.hub.last_activity
+                dirty_now = self.hub.dirty_count
+
+            if state == "working" and last_activity > 0 and (now - last_activity) >= self.hub.idle_seconds:
+                if root:
+                    dirty_now, branch_now = inspect_git(root)
+                    with self.hub._lock:
+                        self.hub.dirty_count = dirty_now
+                        self.hub.branch = branch_now
+                if dirty_now > 0:
+                    self.hub.broadcast(
+                        {
+                            "type": "review",
+                            "state": "review",
+                            "agent": "sasuke",
+                            "dirty_files": dirty_now,
+                            "message": f"{dirty_now} arquivo(s) para revisar",
+                            "source": "watcher",
+                        }
+                    )
+                else:
+                    self.hub.broadcast(
+                        {
+                            "type": "idle",
+                            "state": "idle",
+                            "dirty_files": 0,
+                            "message": "Pausa para o café",
+                            "source": "watcher",
+                        }
+                    )
+
+
+class UdpEventServer(threading.Thread):
+    """Recebe datagramas UDP (<1ms) dos hooks do Antigravity e do MCP."""
+
+    def __init__(self, hub: OfficeHub, port: int) -> None:
+        super().__init__(daemon=True)
+        self.hub = hub
+        self.port = port
+        self._stop_event = threading.Event()
+        self._sock: socket.socket | None = None
+
+    def start_bind(self) -> bool:
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.bind(("127.0.0.1", self.port))
+            sock.settimeout(0.5)
+            self._sock = sock
+            return True
+        except OSError:
+            return False
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._sock:
+            try:
+                self._sock.close()
+            except OSError:
+                pass
+
+    def run(self) -> None:
+        if not self._sock:
+            return
+        while not self._stop_event.is_set():
+            try:
+                raw, _ = self._sock.recvfrom(16_384)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            try:
+                data = json.loads(raw.decode("utf-8"))
+                if isinstance(data, dict):
+                    self.hub.handle_incoming_event(data)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+
+
+def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dict[str, ThreadingHTTPServer]):
+    class OfficeHandler(BaseHTTPRequestHandler):
+        def log_message(self, fmt: str, *args: Any) -> None:
+            return
+
+        def _send_bytes(self, code: int, content_type: str, raw: bytes, cache: str = "no-cache") -> None:
+            self.send_response(code)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Cache-Control", cache)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def _send_json(self, code: int, body: dict[str, Any]) -> None:
+            raw = json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(code, "application/json; charset=utf-8", raw)
+
+        def _read_json_body(self) -> dict[str, Any] | None:
+            length = int(self.headers.get("Content-Length", "0") or "0")
+            raw = self.rfile.read(min(length, 65_536))
+            try:
+                parsed = json.loads(raw.decode("utf-8") or "{}")
+                return parsed if isinstance(parsed, dict) else {}
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None
+
+        def do_OPTIONS(self) -> None:
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin", "*")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            path = self.path.split("?", 1)[0]
+
+            if path in {"/", "/index.html"}:
+                if not html_path.exists():
+                    self._send_json(404, {"error": f"index.html não encontrado em {html_path}"})
+                    return
+                self._send_bytes(200, "text/html; charset=utf-8", html_path.read_bytes())
+                return
+
+            if path == "/manifest.json":
+                self._send_bytes(200, "application/manifest+json; charset=utf-8", MANIFEST_JSON)
+                return
+
+            if path == "/icon.svg":
+                self._send_bytes(200, "image/svg+xml; charset=utf-8", ICON_SVG, cache="public, max-age=3600")
+                return
+
+            if path == "/health":
+                self._send_json(200, hub.health_payload(udp_port))
+                return
+
+            if path == "/projects":
+                with hub._lock:
+                    recent = list(hub.recent_projects)
+                    current_root = str(hub.root) if hub.root else ""
+                    auto_follow = hub.auto_follow
+                    branch = hub.branch
+                    dirty = hub.dirty_count
+                self._send_json(
+                    200,
+                    {
+                        "current": {
+                            "root": current_root,
+                            "project": hub.project_name(),
+                            "branch": branch,
+                            "dirty_files": dirty,
+                        },
+                        "auto_follow": auto_follow,
+                        "recent": recent,
+                    },
+                )
+                return
+
+            if path == "/events":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+                self.send_header("Cache-Control", "no-cache")
+                self.send_header("Connection", "keep-alive")
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.end_headers()
+
+                q = hub.subscribe()
+                try:
+                    while True:
+                        try:
+                            payload = q.get(timeout=15.0)
+                            self.wfile.write(f"data: {payload}\n\n".encode("utf-8"))
+                            self.wfile.flush()
+                        except queue.Empty:
+                            self.wfile.write(b": keepalive\n\n")
+                            self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    pass
+                finally:
+                    hub.unsubscribe(q)
+                return
+
+            self._send_json(404, {"error": "not found"})
+
+        def do_POST(self) -> None:
+            path = self.path.split("?", 1)[0]
+
+            if path == "/event":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                res = hub.handle_incoming_event(data)
+                self._send_json(200, res)
+                return
+
+            if path == "/project":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                if "auto_follow" in data:
+                    with hub._lock:
+                        hub.auto_follow = bool(data["auto_follow"])
+                raw_root = str(data.get("root") or "").strip()
+                if raw_root:
+                    target = Path(raw_root)
+                    if not target.is_dir():
+                        self._send_json(400, {"error": f"Diretório inválido: {raw_root}"})
+                        return
+                    hub.set_root(target, source="ui", announce=True)
+                self._send_json(200, hub.health_payload(udp_port))
+                return
+
+            if path == "/shutdown":
+                self._send_json(200, {"ok": True, "message": "Encerrando Agent Office"})
+                srv = server_ref.get("instance")
+                if srv:
+                    threading.Thread(target=srv.shutdown, daemon=True).start()
+                return
+
+            self._send_json(404, {"error": "not found"})
+
+    return OfficeHandler
+
+
+class ReusableThreadingHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = True
+    daemon_threads = True
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError, BrokenPipeError)):
+            return
+        super().handle_error(request, client_address)
+
+
+def _check_existing_instance(port: int) -> dict[str, Any] | None:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=0.6) as resp:
+            if resp.status == 200:
+                return json.loads(resp.read().decode("utf-8"))
+    except (urllib.error.URLError, OSError, json.JSONDecodeError):
+        return None
+    return None
+
+
+def _request_shutdown(port: int) -> bool:
+    req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=1.0):
+            pass
+    except (urllib.error.URLError, OSError):
+        return False
+    for _ in range(20):
+        time.sleep(0.1)
+        if _check_existing_instance(port) is None:
+            return True
+    return False
+
+
+def main() -> None:
+    script_dir = Path(__file__).resolve().parent
+
+    parser = argparse.ArgumentParser(description="Konoha Agent Office server")
+    parser.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT)
+    parser.add_argument("--udp-port", type=int, default=DEFAULT_UDP_PORT)
+    parser.add_argument("--root", type=Path, default=None, help="Diretório inicial opcional do projeto")
+    parser.add_argument("--idle", type=float, default=15.0)
+    parser.add_argument("--no-auto-follow", action="store_true", help="Não trocar de projeto automaticamente via hooks")
+    parser.add_argument("--replace", action="store_true", help="Encerra instância anterior na porta antes de subir")
+    args = parser.parse_args()
+
+    existing = _check_existing_instance(args.port)
+    if existing:
+        if args.replace:
+            _request_shutdown(args.port)
+        else:
+            print(
+                f"Agent Office já está ativo em http://127.0.0.1:{args.port} (PID {existing.get('pid')}).",
+                flush=True,
+            )
+            return
+
+    initial_root: Path | None = None
+    if args.root is not None:
+        candidate = args.root.resolve()
+        if candidate.is_dir():
+            initial_root = candidate
+    else:
+        # Se rodar dentro de um projeto específico (não em ~/.agent-office nem na pasta pai Projetos), auto-vincula
+        parent = script_dir.parent if script_dir.name == ".agent-office" else script_dir
+        if (parent / ".git").exists():
+            initial_root = parent
+
+    data_dir = Path.home() / ".agent-office"
+    if not data_dir.exists() and script_dir.name == ".agent-office":
+        data_dir = script_dir
+
+    if sys.stdout is None or sys.stderr is None:
+        try:
+            data_dir.mkdir(parents=True, exist_ok=True)
+            log_fh = open(data_dir / "office.log", "a", encoding="utf-8")
+            if sys.stdout is None:
+                sys.stdout = log_fh
+            if sys.stderr is None:
+                sys.stderr = log_fh
+        except OSError:
+            pass
+
+    html_path = script_dir / "index.html"
+    hub = OfficeHub(
+        root=initial_root,
+        data_dir=data_dir,
+        idle_seconds=args.idle,
+        auto_follow=not args.no_auto_follow,
+    )
+    watcher = RepoWatcher(hub=hub)
+    watcher.start()
+
+    udp_server = UdpEventServer(hub=hub, port=args.udp_port)
+    udp_active = udp_server.start_bind()
+    if udp_active:
+        udp_server.start()
+
+    server_ref: dict[str, ThreadingHTTPServer] = {}
+    server = ReusableThreadingHTTPServer(
+        ("127.0.0.1", args.port),
+        make_handler(hub, html_path, args.udp_port if udp_active else 0, server_ref),
+    )
+    server_ref["instance"] = server
+
+    root_label = str(initial_root) if initial_root else "auto-follow via Antigravity"
+    print(
+        f"Konoha Agent Office ativo em http://127.0.0.1:{args.port} "
+        f"(UDP :{args.udp_port if udp_active else 'off'}, {root_label})",
+        flush=True,
+    )
+
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\nEncerrando Agent Office...", flush=True)
+    finally:
+        watcher.stop()
+        udp_server.stop()
+        server.server_close()
+
+
+if __name__ == "__main__":
+    main()
