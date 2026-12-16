@@ -30,6 +30,7 @@
       --accent-ink: #FDFBF7;
 
       --status-working: #D96B27;
+      --status-read: #3270A3;
       --status-review: #C48A1E;
       --status-idle: #5A8A62;
       --status-sim: #8A8378;
@@ -55,6 +56,7 @@
       --accent-ink: #141312;
 
       --status-working: #E07340;
+      --status-read: #5092C8;
       --status-review: #D49B2A;
       --status-idle: #65996E;
       --status-sim: #787066;
@@ -186,6 +188,7 @@
     }
 
     .dot-working { background: var(--status-working); }
+    .dot-read    { background: var(--status-read); }
     .dot-review  { background: var(--status-review); }
     .dot-idle    { background: var(--status-idle); }
     .dot-sim     { background: var(--status-sim); }
@@ -386,6 +389,60 @@
       white-space: nowrap;
     }
 
+    .turn-timer {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      font-size: 10px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .turn-timer.running {
+      color: var(--status-working);
+      border-color: rgba(217, 107, 39, 0.35);
+      background: var(--accent-soft);
+    }
+
+    .strip-pill {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      border-radius: 5px;
+      height: 20px;
+      padding: 0 7px;
+      font-size: 10px;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
+    }
+
+    .strip-pill:hover {
+      color: var(--ink);
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .strip-pill.dirty {
+      color: var(--status-review);
+      border-color: rgba(196, 138, 30, 0.45);
+      background: rgba(196, 138, 30, 0.10);
+    }
+
+    .strip-pill.dirty:hover {
+      background: rgba(196, 138, 30, 0.18);
+      border-color: var(--status-review);
+    }
+
     /* =========================================================================
        COLLAPSIBLE RIGHT PANEL (284px)
        ========================================================================= */
@@ -417,44 +474,6 @@
       flex-direction: column;
     }
 
-    .tabs-wrap {
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--border);
-    }
-
-    .segmented {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      background: var(--surface-recessed);
-      border: 1px solid var(--border);
-      border-radius: 7px;
-      padding: 2px;
-      gap: 2px;
-    }
-
-    .seg-btn {
-      appearance: none;
-      border: none;
-      background: transparent;
-      color: var(--ink-secondary);
-      border-radius: 5px;
-      height: 26px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: background-color 120ms ease, color 120ms ease;
-    }
-
-    .seg-btn:hover {
-      color: var(--ink);
-    }
-
-    .seg-btn.active {
-      background: var(--surface);
-      color: var(--ink);
-      box-shadow: var(--shadow-xs);
-    }
-
     .inspector-panel {
       flex: 1;
       min-height: 0;
@@ -463,8 +482,73 @@
       flex-direction: column;
     }
 
-    .inspector-panel[hidden] {
+    .sidebar-footer {
+      flex-shrink: 0;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: 58%;
+      overflow-y: auto;
+    }
+
+    .sidebar-meta {
+      font-size: 10.5px;
+      color: var(--ink-muted);
+      line-height: 1.35;
+      word-break: break-word;
+    }
+
+    .sidebar-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .test-drawer {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-recessed);
+    }
+
+    .test-drawer-summary {
+      list-style: none;
+      padding: 7px 10px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--ink-secondary);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .test-drawer-summary::-webkit-details-marker {
       display: none;
+    }
+
+    .test-drawer-summary:hover {
+      color: var(--ink);
+    }
+
+    .test-drawer-chevron {
+      width: 13px;
+      height: 13px;
+      transition: transform 140ms ease;
+    }
+
+    .test-drawer[open] .test-drawer-chevron {
+      transform: rotate(180deg);
+    }
+
+    .test-drawer-body {
+      padding: 9px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border-top: 1px solid var(--border);
     }
 
     .section-head {
@@ -486,6 +570,7 @@
       display: flex;
       flex-direction: column;
       gap: 2px;
+      flex-shrink: 0;
     }
 
     .squad-row {
@@ -1276,6 +1361,79 @@
       color: #b63e44;
     }
 
+    .git-file-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .git-file-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      font-size: 11.5px;
+    }
+
+    .git-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--ink);
+    }
+
+    .git-badge-m {
+      color: var(--status-review);
+      border-color: rgba(196, 138, 30, 0.45);
+      background: rgba(196, 138, 30, 0.10);
+    }
+
+    .git-badge-a {
+      color: var(--status-idle);
+      border-color: rgba(90, 138, 98, 0.45);
+      background: rgba(90, 138, 98, 0.12);
+    }
+
+    .git-badge-d {
+      color: #b63e44;
+      border-color: rgba(182, 62, 68, 0.45);
+      background: rgba(182, 62, 68, 0.10);
+    }
+
+    .git-file-path {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--ink);
+    }
+
+    .git-empty {
+      padding: 14px 12px;
+      border-radius: 8px;
+      border: 1px dashed var(--border-strong);
+      background: var(--surface-recessed);
+      color: var(--ink-secondary);
+      font-size: 12px;
+      text-align: center;
+    }
+
     /* Simulator Clarifying Banner & Complete User Guide Modal */
     .sim-banner {
       padding: 8px 10px;
@@ -1496,13 +1654,32 @@
           <span class="kbd-hint mono hide-xs">G</span>
         </button>
 
-        <button id="btnTheme" type="button" class="btn btn-icon" title="Alternar Dia / Noite (T)" aria-label="Alternar Dia e Noite">
-          <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="btnTheme" type="button" class="btn" title="Tema: Auto (06h-18h Dia) (T)" aria-label="Alternar modo de tema">
+          <svg id="iconThemeAuto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15 14" />
+          </svg>
+          <svg id="iconSun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
             <circle cx="12" cy="12" r="4" />
             <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
           </svg>
           <svg id="iconMoon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
             <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+          </svg>
+          <span id="themeModeLabel" class="btn-label-full">Auto</span>
+        </button>
+
+        <button id="btnNotify" type="button" class="btn btn-icon" title="Notificações desktop ao concluir revisão" aria-label="Alternar notificações desktop" aria-pressed="false">
+          <svg id="iconBellOn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="display:none;">
+            <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+          </svg>
+          <svg id="iconBellOff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+            <path d="M18.63 13A17.89 17.89 0 0 1 18 8" />
+            <path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14" />
+            <path d="M18 8a6 6 0 0 0-9.33-5" />
+            <line x1="1" y1="1" x2="23" y2="23" />
           </svg>
         </button>
 
@@ -1554,6 +1731,8 @@
               <span id="latestEventText" class="status-latest-text mono">Escritório pronto: clique em um shinobi ou na raposa</span>
             </div>
             <div class="status-counts mono">
+              <span id="turnTimerLabel" class="turn-timer" hidden></span>
+              <button id="btnGitStrip" type="button" class="strip-pill mono" title="Ver arquivos alterados no Git">git limpo</button>
               <span class="count-item"><span class="dot dot-working"></span><span id="cntWorking">0</span> ativos</span>
               <span class="count-item"><span class="dot dot-review"></span><span id="cntReview">0</span> revisão</span>
               <span class="count-item"><span class="dot dot-idle"></span><span id="cntIdle">6</span> pausa</span>
@@ -1565,15 +1744,8 @@
       <!-- COLLAPSIBLE RIGHT PANEL (284px) -->
       <aside id="inspectorRail" class="inspector" aria-label="Painel lateral">
         <div class="inspector-inner">
-          <div class="tabs-wrap">
-            <div class="segmented" role="tablist">
-              <button id="tabBtnActivity" type="button" class="seg-btn active" role="tab" aria-selected="true">Atividade</button>
-              <button id="tabBtnSimulator" type="button" class="seg-btn" role="tab" aria-selected="false">Controles</button>
-            </div>
-          </div>
-
-          <!-- ABA ATIVIDADE -->
-          <div id="panelActivity" class="inspector-panel" role="tabpanel">
+          <!-- ATIVIDADE EM TEMPO REAL -->
+          <div id="panelActivity" class="inspector-panel">
             <div class="section-head">
               <span>Esquadrão Ativo</span>
               <span id="squadCapLabel" class="mono">6/6</span>
@@ -1585,59 +1757,62 @@
             <div class="section-head">
               <span>Eventos</span>
               <div style="display:inline-flex; align-items:center; gap:6px;">
-                <span id="gitStatusLabel" class="mono">git limpo</span>
+                <button id="gitStatusLabel" type="button" class="strip-pill mono" title="Ver arquivos alterados no Git">git limpo</button>
                 <button id="btnClearLog" type="button" class="mini-btn" title="Limpar histórico de eventos">Limpar</button>
               </div>
             </div>
             <ul id="activityLog" class="log-list"></ul>
           </div>
 
-          <!-- ABA SIMULADOR / CONTROLES -->
-          <div id="panelSimulator" class="inspector-panel" role="tabpanel" hidden>
-            <div class="sim-body">
-              <div class="sim-banner">
-                <span>Simulação visual local (não edita arquivos reais).</span>
-                <button id="btnSimOpenGuide" type="button" class="mini-btn" style="flex-shrink:0; border-color:var(--border);">Ver guia</button>
-              </div>
-              <div class="sim-grid">
-                <button id="simEdit" type="button" class="btn sim-btn">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
-                  <span>Editar arquivo</span>
-                </button>
-                <button id="simSprint" type="button" class="btn sim-btn">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
-                  <span>Modo Sprint</span>
-                </button>
-                <button id="simReview" type="button" class="btn sim-btn">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
-                  <span>Pronto p/ Revisão</span>
-                </button>
-                <button id="simIdle" type="button" class="btn sim-btn">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1" /><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" /><line x1="6" y1="2" x2="6" y2="4" /><line x1="10" y1="2" x2="10" y2="4" /><line x1="14" y1="2" x2="14" y2="4" /></svg>
-                  <span>Pausa / Café</span>
-                </button>
-              </div>
-
-              <div class="hairline"></div>
-
-              <form id="dispatchForm" class="field-group">
-                <label class="field-label" for="dispatchFile">Arquivo ou tarefa customizada</label>
-                <input id="dispatchFile" class="input mono" type="text" maxlength="44" placeholder="ex: tests/test_auth.py" />
-                <select id="dispatchAgent" class="select" aria-label="Selecionar shinobi">
-                  <option value="auto">Roteamento automático por arquivo</option>
-                </select>
-                <button type="submit" class="btn btn-accent" style="width:100%; height:32px;">Despachar</button>
-              </form>
-
-              <div class="tech-note">
-                <span class="tech-note-title">Servidor &amp; Integração</span>
-                <span id="serverMetaText" class="tech-note-body mono">Modo offline (simulação local)</span>
-                <div style="display:flex; gap:6px; margin-top:6px;">
-                  <button id="btnOpenProjectModal" type="button" class="btn" style="flex:1; height:28px; font-size:11px;">Projeto</button>
-                  <button id="btnShutdown" type="button" class="btn btn-danger-outline" style="flex:1; height:28px; font-size:11px;" hidden>Encerrar</button>
-                </div>
-              </div>
+          <!-- RODAPE FIXO: PROJETO, ENCERRAR E MODO DE TESTE -->
+          <div class="sidebar-footer">
+            <div id="serverMetaText" class="sidebar-meta mono">Modo offline (simulação local)</div>
+            <div class="sidebar-actions">
+              <button id="btnOpenProjectModal" type="button" class="btn" style="flex:1; height:28px; font-size:11px;">Projeto</button>
+              <button id="btnShutdown" type="button" class="btn btn-danger-outline" style="flex:1; height:28px; font-size:11px;" hidden>Encerrar</button>
             </div>
+
+            <details id="testDrawer" class="test-drawer">
+              <summary class="test-drawer-summary">
+                <span>Modo de teste</span>
+                <svg class="test-drawer-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </summary>
+              <div class="test-drawer-body">
+                <div class="sim-banner">
+                  <span>Simulação visual local (não edita arquivos reais).</span>
+                  <button id="btnSimOpenGuide" type="button" class="mini-btn" style="flex-shrink:0; border-color:var(--border);">Ver guia</button>
+                </div>
+                <div class="sim-grid">
+                  <button id="simEdit" type="button" class="btn sim-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
+                    <span>Editar arquivo</span>
+                  </button>
+                  <button id="simSprint" type="button" class="btn sim-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></svg>
+                    <span>Modo Sprint</span>
+                  </button>
+                  <button id="simReview" type="button" class="btn sim-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" /></svg>
+                    <span>Pronto p/ Revisão</span>
+                  </button>
+                  <button id="simIdle" type="button" class="btn sim-btn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M17 8h1a4 4 0 1 1 0 8h-1" /><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z" /><line x1="6" y1="2" x2="6" y2="4" /><line x1="10" y1="2" x2="10" y2="4" /><line x1="14" y1="2" x2="14" y2="4" /></svg>
+                    <span>Pausa / Café</span>
+                  </button>
+                </div>
+
+                <form id="dispatchForm" class="field-group">
+                  <label class="field-label" for="dispatchFile">Arquivo ou tarefa customizada</label>
+                  <input id="dispatchFile" class="input mono" type="text" maxlength="44" placeholder="ex: tests/test_auth.py" />
+                  <select id="dispatchAgent" class="select" aria-label="Selecionar shinobi">
+                    <option value="auto">Roteamento automático por arquivo</option>
+                  </select>
+                  <button type="submit" class="btn btn-accent" style="width:100%; height:30px;">Despachar</button>
+                </form>
+              </div>
+            </details>
           </div>
         </div>
       </aside>
@@ -1717,13 +1892,30 @@
     </div>
   </div>
 
+  <!-- MODAL "ARQUIVOS ALTERADOS (GIT)" -->
+  <div id="gitFilesModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="gitModalTitle">
+    <div class="modal-card modal-card-sm">
+      <div class="modal-head">
+        <div class="modal-title-group">
+          <h2 id="gitModalTitle" class="modal-title">Arquivos Alterados (Git)</h2>
+          <span id="gitModalMeta" class="modal-counter mono"></span>
+        </div>
+        <button id="btnCloseGitModal" type="button" class="btn btn-icon" title="Fechar (Esc)" aria-label="Fechar modal Git">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+        </button>
+      </div>
+
+      <div id="gitModalBody" class="modal-body-pad"></div>
+    </div>
+  </div>
+
   <!-- MODAL "GUIA COMPLETO DE COMO USAR" -->
   <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
     <div class="modal-card modal-card-guide">
       <div class="modal-head">
         <div class="modal-title-group">
           <h2 id="guideModalTitle" class="modal-title">Guia Completo de Uso</h2>
-          <span class="modal-counter mono">Konoha Agent Office</span>
+          <span class="modal-counter mono">Konoha Agent Office v1.2</span>
         </div>
         <button id="btnCloseGuideModal" type="button" class="btn btn-icon" title="Fechar (Esc)" aria-label="Fechar guia">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -1734,49 +1926,50 @@
         <button type="button" class="chip" data-guide-target="guideSecAuto">Como funciona</button>
         <button type="button" class="chip" data-guide-target="guideSecStates">Estados e cenário</button>
         <button type="button" class="chip" data-guide-target="guideSecRoles">25 Shinobis</button>
-        <button type="button" class="chip" data-guide-target="guideSecPanel">Painel lateral</button>
-        <button type="button" class="chip" data-guide-target="guideSecShortcuts">Atalhos e dia a dia</button>
+        <button type="button" class="chip" data-guide-target="guideSecPanel">Painel e Git</button>
+        <button type="button" class="chip" data-guide-target="guideSecShortcuts">Atalhos e tema</button>
       </div>
 
       <div id="guideBody" class="guide-body">
         <section id="guideSecAuto" class="guide-section">
-          <h3 class="guide-h3">1. Funcionamento Automático (Zero Cliques)</h3>
+          <h3 class="guide-h3">1. Funcionamento Automático e Subagentes Paralelos</h3>
           <p class="guide-p">
-            Você não precisa apertar nada para o escritório funcionar. Basta deixar esta janela aberta enquanto trabalha no Antigravity:
+            Basta deixar esta janela aberta enquanto trabalha no Antigravity. O escritório acompanha automaticamente o agente principal e subagentes ou swarms simultâneos:
           </p>
           <ul class="guide-list">
-            <li><strong>Hooks do Antigravity (tempo real, 0 tokens):</strong> sempre que o agente planeja, lê código, edita arquivos, roda comandos no terminal, pesquisa referências ou termina uma resposta, o plugin envia um aviso leve em menos de 1 ms para o escritório.</li>
-            <li><strong>Monitoramento do repositório:</strong> o servidor também observa arquivos alterados em disco e o <code>git status</code> do projeto ativo.</li>
-            <li><strong>Troca automática de projeto (auto-follow):</strong> quando você muda de projeto no Antigravity, o escritório detecta o novo repositório sozinho. Para travar em uma pasta específica, clique no botão do projeto na barra superior.</li>
+            <li><strong>Hooks em tempo real (0 tokens):</strong> planejamento, leitura de código, pesquisa, edição, terminal e encerramento enviam eventos via UDP local (&lt;1 ms) identificados por sessão (<code>conversationId</code>).</li>
+            <li><strong>Sessões paralelas sem colisão:</strong> quando dois subagentes rodam ao mesmo tempo, cada sessão ocupa um shinobi livre em paralelo e só libera a equipe para revisão ou pausa quando todas as sessões concluem.</li>
+            <li><strong>Troca automática de projeto (auto-follow):</strong> ao abrir outro repositório no Antigravity, o escritório atualiza a raiz monitorada automaticamente. Clique no projeto na barra superior para travar em uma pasta específica.</li>
           </ul>
         </section>
 
         <section id="guideSecStates" class="guide-section">
-          <h3 class="guide-h3">2. Estados do Escritório e Sinais Visuais</h3>
+          <h3 class="guide-h3">2. Zonas do Cenário, Estados e Cronômetro</h3>
           <div class="guide-grid">
             <div class="guide-card">
-              <span class="guide-card-head"><span class="dot dot-working"></span>WORKING (Ativo)</span>
-              <span class="guide-card-desc">O ninja especialista corre para uma das 6 mesas, acende o LED laranja e exibe no balão o arquivo ou tarefa atual.</span>
+              <span class="guide-card-head"><span class="dot dot-working"></span>Mesas (Code)</span>
+              <span class="guide-card-desc">Edições, testes, scripts e comandos levam o especialista para uma das 6 mesas de monitores com LED laranja ativo.</span>
             </div>
             <div class="guide-card">
-              <span class="guide-card-head"><span class="dot dot-review"></span>REVIEW (Revisão)</span>
-              <span class="guide-card-desc">Quando a resposta termina com alterações pendentes no Git, os ninjas ficam em alerta (<code>! N arq.</code>) e toca um sininho suave. Ao fazer <code>git commit</code>, volta para pausa.</span>
+              <span class="guide-card-head"><span class="dot dot-read"></span>Estante (Read)</span>
+              <span class="guide-card-desc">Leituras de arquivos e buscas na web levam Neji ou Jiraiya até a estante de livros segurando um livro ou pergaminho, deixando as mesas livres.</span>
             </div>
             <div class="guide-card">
-              <span class="guide-card-head"><span class="dot dot-idle"></span>IDLE (Pausa / Café)</span>
-              <span class="guide-card-desc">Sem tarefas ativas nem pendências no Git, a equipe circula pela área de convivência, toma café e descansa.</span>
+              <span class="guide-card-head"><span class="dot dot-review"></span>REVIEW / IDLE</span>
+              <span class="guide-card-desc">Ao finalizar com alterações no Git, o esquadrão entra em alerta (<code>! N arq.</code>). Após o commit, todos descansam no café e no sofá.</span>
             </div>
           </div>
           <ul class="guide-list">
-            <li><strong>Mural na parede:</strong> exibe o nome do projeto ativo, branch atual, estado geral (<code>WORK</code>, <code>REV</code> ou <code>IDLE</code>) e 6 LEDs sincronizados com as mesas.</li>
-            <li><strong>Interações na cena:</strong> clique em qualquer shinobi para ver a frase dele, ou clique na <strong>Mini-Kurama</strong> no sofá para fazer carinho.</li>
+            <li><strong>Cronômetro de turno:</strong> a barra inferior exibe o tempo ao vivo (ex.: <code>00:42</code>) durante o trabalho e a duração total (ex.: <code>turno: 42s</code>) ao encerrar.</li>
+            <li><strong>Notificações desktop (sino na barra superior):</strong> opcional e salvo no navegador; envia um aviso do sistema ao entrar em <code>REVIEW</code> após turnos de 10s ou mais (ou quando a aba estiver em segundo plano).</li>
+            <li><strong>Interações na cena:</strong> clique em qualquer shinobi para ver sua fala, ou clique na <strong>Mini-Kurama</strong> no sofá para fazer carinho.</li>
           </ul>
         </section>
 
         <section id="guideSecRoles" class="guide-section">
           <h3 class="guide-h3">3. Roteamento por Especialidade (25 Shinobis)</h3>
           <p class="guide-p">
-            As 6 mesas recebem automaticamente o especialista da área (e você pode escolher quem fica fixo clicando em <strong>Elenco (25)</strong>):
+            As 6 posições recebem automaticamente o especialista da área (e você pode fixar seu elenco clicando em <strong>Elenco (25)</strong>):
           </p>
           <table class="guide-table">
             <thead>
@@ -1788,7 +1981,7 @@
             <tbody>
               <tr>
                 <td>Hinata</td>
-                <td>Testes (<code>test_*.py</code>, <code>*_test.*</code>, <code>/tests/</code>) e execução de suítes (<code>pytest</code> / <code>unittest</code>).</td>
+                <td>Testes (<code>test_*.py</code>, <code>*_test.*</code>, <code>/tests/</code>) e suítes (<code>pytest</code> / <code>unittest</code>).</td>
               </tr>
               <tr>
                 <td>Konan</td>
@@ -1820,39 +2013,39 @@
               </tr>
               <tr>
                 <td>Neji / Jiraiya / Shikamaru</td>
-                <td>Neji lê arquivos; Jiraiya pesquisa referências/web; Shikamaru coordena subagentes e workflows.</td>
+                <td>Neji lê arquivos na estante; Jiraiya pesquisa referências na estante; Shikamaru coordena subagentes e workflows.</td>
               </tr>
               <tr>
                 <td>Naruto / Itachi / Kakashi / Sasuke / Rock Lee</td>
-                <td>Código geral (<code>.py</code>, <code>.ts</code>, <code>.js</code>, <code>.go</code>, <code>.rs</code>), planejamento de arquitetura e revisão final (Sasuke).</td>
+                <td>Código geral (<code>.py</code>, <code>.ts</code>, <code>.js</code>, <code>.go</code>, <code>.rs</code>), arquitetura e revisão final (Sasuke).</td>
               </tr>
             </tbody>
           </table>
         </section>
 
         <section id="guideSecPanel" class="guide-section">
-          <h3 class="guide-h3">4. Entendendo o Painel Lateral</h3>
+          <h3 class="guide-h3">4. Painel Lateral, Arquivos Git e Modo de Teste</h3>
           <ul class="guide-list">
-            <li><strong>Aba Atividade (uso real):</strong> mostra os 6 ninjas ativos agora e o log cronológico com a origem de cada evento: <span class="mono">hook</span> (Antigravity), <span class="mono">watcher</span> (disco/Git), <span class="mono">mcp</span> (marco manual), <span class="mono">sse</span> (conexão) ou <span class="mono">sim</span> (teste manual).</li>
-            <li><strong>Aba Controles (Simulador + Servidor):</strong> os 4 botões (<em>Editar arquivo</em>, <em>Modo Sprint</em>, <em>Pronto p/ Revisão</em>, <em>Pausa / Café</em>) e o campo <code>ex: tests/test_auth.py</code> são <strong>apenas um simulador visual no navegador</strong> para testar as animações quando quiser. Eles nunca alteram seus arquivos reais.</li>
-            <li><strong>Controles reais do servidor:</strong> no bloco inferior da aba <em>Controles</em> ficam os botões reais de <strong>Projeto</strong> (trocar pasta) e <strong>Encerrar</strong> (desliga o servidor com confirmação em 2 cliques).</li>
+            <li><strong>Esquadrão Ativo (6/6):</strong> mostra cada shinobi com o selo em tempo real (<code>Code</code>, <code>Read</code>, <code>Rev</code> ou <code>Idle</code>).</li>
+            <li><strong>Lista clicável de arquivos Git:</strong> clique na pílula <code>git N pend.</code> (na barra inferior ou na seção <em>Eventos</em>) para abrir a lista completa de arquivos modificados (<code>M</code>), novos (<code>A</code> / <code>??</code>) ou removidos (<code>D</code>).</li>
+            <li><strong>Rodapé enxuto e Modo de teste:</strong> os botões reais <strong>Projeto</strong> e <strong>Encerrar</strong> ficam sempre visíveis no rodapé; a gaveta recolhida <em>Modo de teste</em> guarda os botões de simulação visual (não alteram arquivos reais) e o despacho manual (use <code>read: arquivo</code> para testar a estante).</li>
           </ul>
         </section>
 
         <section id="guideSecShortcuts" class="guide-section">
-          <h3 class="guide-h3">5. Atalhos de Teclado e Uso Diário no Windows</h3>
+          <h3 class="guide-h3">5. Atalhos de Teclado, Tema Automático e Windows</h3>
           <div class="kbd-grid">
             <div class="kbd-item"><span>Abrir ou fechar este Guia</span><kbd class="kbd-hint mono">G</kbd></div>
             <div class="kbd-item"><span>Abrir ou fechar Elenco (25)</span><kbd class="kbd-hint mono">E</kbd></div>
-            <div class="kbd-item"><span>Alternar Dia / Noite</span><kbd class="kbd-hint mono">T</kbd></div>
+            <div class="kbd-item"><span>Ciclar tema: Auto, Dia ou Noite</span><kbd class="kbd-hint mono">T</kbd></div>
             <div class="kbd-item"><span>Modo Compacto (janela pequena)</span><kbd class="kbd-hint mono">C</kbd></div>
             <div class="kbd-item"><span>Abrir ou recolher painel lateral</span><kbd class="kbd-hint mono">P</kbd></div>
             <div class="kbd-item"><span>Silenciar ou ativar som</span><kbd class="kbd-hint mono">M</kbd></div>
-            <div class="kbd-item"><span>Fechar qualquer janela aberta</span><kbd class="kbd-hint mono">Esc</kbd></div>
+            <div class="kbd-item"><span>Fechar qualquer modal aberta</span><kbd class="kbd-hint mono">Esc</kbd></div>
             <div class="kbd-item"><span>Instalar como App no Chrome/Edge</span><span class="mono" style="font-size:10.5px;">Menu &gt; Instalar app</span></div>
           </div>
           <p class="guide-p">
-            Para abrir no dia a dia sem janela preta de terminal, use o atalho <strong>Konoha Agent Office</strong> na sua Área de Trabalho (ele inicia o servidor silenciosamente em <code>127.0.0.1:4321</code> e abre a janela dedicada).
+            O tema <strong>Auto</strong> segue o horário local do computador (Dia das 06h00 às 17h59; Noite das 18h00 às 05h59) e verifica a cada minuto. Para abrir sem janela de terminal no Windows, use o atalho <strong>Konoha Agent Office</strong> na Área de Trabalho.
           </p>
         </section>
       </div>
@@ -1868,6 +2061,8 @@
       const LOGICAL_W = 880;
       const LOGICAL_H = 540;
       const STORAGE_KEY = 'agent_office_shinobi_squad_v4';
+      const THEME_STORAGE_KEY = 'agent_office_theme_mode_v1';
+      const NOTIFY_STORAGE_KEY = 'agent_office_notify_v1';
 
       // =======================================================================
       // 1. PALETA EXATA DE 53 CORES
@@ -2768,6 +2963,18 @@
         { x: 568, y: 278, coffee: false }
       ];
 
+      // Zona dedicada de leitura e pesquisa na frente da estante (x=765..845, y=130..158)
+      const BOOK_SPOTS = [
+        { x: 778, y: 146 },
+        { x: 828, y: 146 },
+        { x: 803, y: 156 },
+        { x: 768, y: 156 }
+      ];
+
+      function isReadingAction(kind) {
+        return kind === 'read' || kind === 'search';
+      }
+
       // =======================================================================
       // 5. ESTADO & STORAGE SANDBOX-SAFE
       // =======================================================================
@@ -2799,20 +3006,25 @@
       }
 
       const state = {
+        themeMode: 'auto',
         isNight: false,
         soundEnabled: true,
+        notifyEnabled: false,
         sseConnected: false,
         hasServerSnapshot: false,
         inspectorOpen: true,
         compactMode: false,
-        activeTab: 'activity',
         modalOpen: false,
         projectModalOpen: false,
+        gitModalOpen: false,
         guideModalOpen: false,
         modalPreview: 'idle',
         modalSearch: '',
         gitDirty: false,
         gitDirtyCount: 0,
+        gitDirtyList: [],
+        turnStartedAt: 0,
+        turnDurationS: 0,
         projectName: 'Modo local',
         branchName: '',
         projectRoot: '',
@@ -2833,6 +3045,19 @@
         fox: { x: 726, y: 382, wagTimer: 0, bounceTimer: 0, bubbleTimer: 0 }
       };
 
+      function pickBookSpot(ag) {
+        const used = new Set(
+          state.agents
+            .filter(a => a !== ag && a.state === 'WORKING' && isReadingAction(a.actionKind) && a.bookSpotIndex >= 0)
+            .map(a => a.bookSpotIndex)
+        );
+        for (let i = 0; i < BOOK_SPOTS.length; i++) {
+          if (!used.has(i)) return { idx: i, spot: BOOK_SPOTS[i] };
+        }
+        const fallback = ag.deskIndex % BOOK_SPOTS.length;
+        return { idx: fallback, spot: BOOK_SPOTS[fallback] };
+      }
+
       function rebuildActiveAgents() {
         const prevMap = Object.fromEntries(state.agents.map(a => [a.id, a]));
         state.agents = state.activeSquadIds.map((id, idx) => {
@@ -2840,8 +3065,15 @@
           if (existing) {
             existing.deskIndex = idx;
             if (existing.state === 'WORKING') {
-              existing.tx = DESKS[idx].seatX;
-              existing.ty = DESKS[idx].seatY;
+              if (isReadingAction(existing.actionKind)) {
+                const sIdx = existing.bookSpotIndex >= 0 ? existing.bookSpotIndex : (idx % BOOK_SPOTS.length);
+                existing.bookSpotIndex = sIdx;
+                existing.tx = BOOK_SPOTS[sIdx].x;
+                existing.ty = BOOK_SPOTS[sIdx].y;
+              } else {
+                existing.tx = DESKS[idx].seatX;
+                existing.ty = DESKS[idx].seatY;
+              }
             } else if (existing.state === 'REVIEW') {
               existing.tx = DESKS[idx].standX;
               existing.ty = DESKS[idx].standY;
@@ -2859,6 +3091,9 @@
             ty: wp.y,
             facing: 1,
             state: 'IDLE',
+            actionKind: 'code',
+            conversationId: '',
+            bookSpotIndex: -1,
             taskText: '',
             quoteTimer: 0,
             hopTimer: 0,
@@ -3029,7 +3264,7 @@
           const ly = by + 39;
           let c = '#424954';
           if (ag) {
-            if (ag.state === 'WORKING') c = '#E07340';
+            if (ag.state === 'WORKING') c = isReadingAction(ag.actionKind) ? '#5092C8' : '#E07340';
             else if (ag.state === 'REVIEW') c = '#D49B2A';
             else c = '#5A8A62';
           }
@@ -3151,7 +3386,7 @@
       function drawDesks() {
         DESKS.forEach((desk, idx) => {
           const ag = state.agents[idx];
-          const isCoding = ag && ag.state === 'WORKING' && !ag.isMoving;
+          const isCoding = ag && ag.state === 'WORKING' && !ag.isMoving && !isReadingAction(ag.actionKind);
           const x = desk.x;
           const y = desk.y;
 
@@ -3208,17 +3443,20 @@
         if (!sprite) return;
 
         const isWorking = ag.state === 'WORKING' && !ag.isMoving;
+        const isReading = isWorking && isReadingAction(ag.actionKind);
+        const isCodingAtDesk = isWorking && !isReading;
         const isReview = ag.state === 'REVIEW' && !ag.isMoving;
 
         const walkFrame = ag.isMoving ? (Math.floor(state.tick / 6) % 4) : 0;
         const walkBob = ag.isMoving ? (walkFrame % 2 === 1 ? 3 : 0) : 0;
         const idleBob = (!ag.isMoving && !isWorking && !isReview) ? (Math.floor(state.tick / 34) % 2) : 0;
-        const typePulse = isWorking ? (Math.floor(state.tick / 5) % 2) : 0;
+        const typePulse = isCodingAtDesk ? (Math.floor(state.tick / 5) % 2) : 0;
+        const readPulse = isReading ? (Math.floor(state.tick / 28) % 2) : 0;
         const reviewBounce = isReview ? (Math.floor(state.tick / 16) % 2) : 0;
         const hopY = ag.hopTimer > 0 ? Math.abs(Math.sin(ag.hopTimer * 0.4)) * 9 : 0;
 
         const drawX = Math.floor(ag.x);
-        const drawY = Math.floor(ag.y - walkBob - idleBob - typePulse - reviewBounce - hopY);
+        const drawY = Math.floor(ag.y - walkBob - idleBob - typePulse - readPulse - reviewBounce - hopY);
 
         // Sombra no chão
         ctx.fillStyle = 'rgba(20, 16, 12, 0.22)';
@@ -3233,11 +3471,32 @@
         // Sprite exato 20x24 em escala 2x (40x48)
         ctx.drawImage(sprite, -20, -46, 40, 48);
 
-        if (isWorking) {
+        if (isCodingAtDesk) {
           ctx.fillStyle = 'rgba(130, 200, 255, 0.14)';
           ctx.fillRect(-10, -28, 20, 10);
         }
         ctx.restore();
+
+        // Livro ou pergaminho pixel art quando lendo/pesquisando na estante
+        if (isReading) {
+          const bx = drawX + 12;
+          const by = drawY - 22;
+          px(bx, by, 11, 9, '#2D333D');
+          if (ag.actionKind === 'search') {
+            px(bx + 1, by + 1, 9, 7, '#F2E2C9');
+            px(bx + 1, by + 1, 2, 7, '#A36243');
+            px(bx + 8, by + 1, 2, 7, '#A36243');
+            px(bx + 4, by + 3, 3, 1, '#702D24');
+            px(bx + 4, by + 5, 3, 1, '#702D24');
+          } else {
+            px(bx + 1, by + 1, 4, 7, '#F8F7F2');
+            px(bx + 6, by + 1, 4, 7, '#F2E2C9');
+            px(bx + 5, by + 1, 1, 7, '#C85A28');
+            px(bx + 2, by + 3, 2, 1, '#747E8C');
+            px(bx + 7, by + 3, 2, 1, '#747E8C');
+            px(bx + 2, by + 5, 2, 1, '#747E8C');
+          }
+        }
 
         // Canequinha pixel art quando IDLE na cafeteira
         if (ag.state === 'IDLE' && ag.holdingCoffee && !ag.isMoving) {
@@ -3307,15 +3566,17 @@
       }
 
       const CODE_GLYPHS = ['{}', '</>', '01', '✓'];
+      const READ_GLYPHS = ['?', '§', '≡'];
       function spawnParticle(x, y, type) {
+        const pool = type === 'read' ? READ_GLYPHS : CODE_GLYPHS;
         state.particles.push({
           x, y,
           vx: (Math.random() - 0.5) * 0.25,
           vy: type === 'dust' ? -0.1 : -0.34,
           life: 0,
-          maxLife: type === 'code' || type === 'heart' ? 46 : 34,
+          maxLife: (type === 'code' || type === 'read' || type === 'heart') ? 46 : 34,
           type,
-          glyph: CODE_GLYPHS[Math.floor(Math.random() * CODE_GLYPHS.length)]
+          glyph: pool[Math.floor(Math.random() * pool.length)]
         });
       }
 
@@ -3337,9 +3598,13 @@
             ctx.fillRect(hx, hy + 2, 10, 3);
             ctx.fillRect(hx + 2, hy + 5, 6, 2);
             ctx.fillRect(hx + 4, hy + 7, 2, 2);
-          } else if (pt.type === 'code') {
+          } else if (pt.type === 'code' || pt.type === 'read') {
             ctx.font = '600 9px "JetBrains Mono", monospace';
-            ctx.fillStyle = state.isNight ? '#93c5fd' : '#c85a28';
+            if (pt.type === 'read') {
+              ctx.fillStyle = state.isNight ? '#7dd3fc' : '#3270A3';
+            } else {
+              ctx.fillStyle = state.isNight ? '#93c5fd' : '#c85a28';
+            }
             ctx.textAlign = 'center';
             ctx.fillText(pt.glyph, Math.floor(pt.x), Math.floor(pt.y));
           }
@@ -3364,7 +3629,7 @@
           ctx.fillRect(lx - 74, ly - 74, 148, 148);
 
           const ag = state.agents[idx];
-          if (ag && ag.state === 'WORKING' && !ag.isMoving) {
+          if (ag && ag.state === 'WORKING' && !ag.isMoving && !isReadingAction(ag.actionKind)) {
             const mx = desk.x + 48;
             const my = desk.y - 3;
             const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 46);
@@ -3374,6 +3639,15 @@
             ctx.fillRect(mx - 46, my - 46, 92, 92);
           }
         });
+
+        const someoneReading = state.agents.some(a => a.state === 'WORKING' && !a.isMoving && isReadingAction(a.actionKind));
+        if (someoneReading) {
+          const bg = ctx.createRadialGradient(805, 108, 6, 805, 108, 72);
+          bg.addColorStop(0, 'rgba(255, 214, 150, 0.22)');
+          bg.addColorStop(1, 'rgba(255, 214, 150, 0)');
+          ctx.fillStyle = bg;
+          ctx.fillRect(733, 36, 144, 144);
+        }
 
         // Luz quente aconchegante no café e no sofá da Kurama
         [
@@ -3439,8 +3713,14 @@
           }
 
           if (ag.state === 'WORKING') {
-            if (!ag.isMoving && state.tick % 24 === 0) {
-              spawnParticle(ag.x + (Math.random() * 18 - 9), ag.y - 32, 'code');
+            if (!ag.isMoving) {
+              if (isReadingAction(ag.actionKind)) {
+                if (state.tick % 32 === 0) {
+                  spawnParticle(ag.x + 16, ag.y - 30, 'read');
+                }
+              } else if (state.tick % 24 === 0) {
+                spawnParticle(ag.x + (Math.random() * 18 - 9), ag.y - 32, 'code');
+              }
             }
             if (now > ag.workEndTime) finishedWorking = true;
           } else if (ag.state === 'IDLE' && !ag.isMoving) {
@@ -3490,6 +3770,16 @@
       // =======================================================================
       // 9. ROTEAMENTO INTELIGENTE E AÇÕES
       // =======================================================================
+      function freeAgentToIdle(ag) {
+        if (!ag) return;
+        ag.state = 'IDLE';
+        ag.taskText = '';
+        ag.conversationId = '';
+        ag.actionKind = 'code';
+        ag.bookSpotIndex = -1;
+        pickRandomIdle(ag);
+      }
+
       function ensureAgentInOffice(charObj) {
         if (!charObj) return null;
         const existing = state.agents.find(a => a.id === charObj.id);
@@ -3499,7 +3789,8 @@
           state.activeSquadIds.push(charObj.id);
         } else {
           const idleIdx = state.agents.findIndex(a => a.state === 'IDLE');
-          const replaceIdx = idleIdx >= 0 ? idleIdx : state.activeSquadIds.length - 1;
+          const nonWorkIdx = idleIdx >= 0 ? idleIdx : state.agents.findIndex(a => a.state !== 'WORKING');
+          const replaceIdx = nonWorkIdx >= 0 ? nonWorkIdx : state.activeSquadIds.length - 1;
           state.activeSquadIds[replaceIdx] = charObj.id;
         }
         saveSquad(state.activeSquadIds);
@@ -3534,35 +3825,65 @@
 
       function assignWork(ag, label, durationMs, options) {
         const opts = options || {};
-        const desk = DESKS[ag.deskIndex];
+        const kind = opts.actionKind || 'code';
         ag.state = 'WORKING';
+        ag.actionKind = kind;
+        ag.conversationId = opts.conversationId || '';
         ag.taskText = label;
-        ag.tx = desk.seatX;
-        ag.ty = desk.seatY;
         ag.holdingCoffee = false;
         ag.workEndTime = Date.now() + (durationMs || 16000);
-        if (opts.markDirty !== false && !state.sseConnected) {
-          state.gitDirty = true;
+        if (isReadingAction(kind)) {
+          const picked = pickBookSpot(ag);
+          ag.bookSpotIndex = picked.idx;
+          ag.tx = picked.spot.x;
+          ag.ty = picked.spot.y;
+        } else {
+          ag.bookSpotIndex = -1;
+          const desk = DESKS[ag.deskIndex];
+          ag.tx = desk.seatX;
+          ag.ty = desk.seatY;
         }
-        updateStatusStrip(`${ag.char.name} · ${label}`, 'working');
+        const isSim = !opts.source || opts.source === 'sim';
+        if (!state.sseConnected && opts.markDirty !== false) state.gitDirty = true;
+        if ((!state.sseConnected || isSim) && !state.turnStartedAt) {
+          state.turnStartedAt = Date.now() / 1000;
+          state.turnDurationS = 0;
+        }
+        updateStatusStrip(`${ag.char.name} · ${label}`, isReadingAction(kind) ? 'read' : 'working');
         syncSquadUI();
       }
 
       function triggerFileEdit(fileOrMsg, specificAgentRef, forceActivate, options) {
         if (state.agents.length === 0) return;
         const opts = options || {};
+        const convId = opts.conversationId || '';
+        const prevConvAgent = convId
+          ? state.agents.find(a => a.state === 'WORKING' && a.conversationId === convId)
+          : null;
         let target = null;
 
         if (specificAgentRef && specificAgentRef !== 'auto') {
           const resolved = resolveCharacter(specificAgentRef);
           if (resolved) {
+            if (prevConvAgent && prevConvAgent.id !== resolved.id) {
+              freeAgentToIdle(prevConvAgent);
+            }
             target = forceActivate
               ? ensureAgentInOffice(resolved)
               : state.agents.find(a => a.id === resolved.id) || ensureAgentInOffice(resolved);
           }
         }
 
+        if (!target && prevConvAgent) {
+          target = prevConvAgent;
+        }
+
         if (!target) target = routeAgentByFile(opts.file || fileOrMsg);
+
+        if (target && convId && target.state === 'WORKING' && target.conversationId && target.conversationId !== convId) {
+          const free = state.agents.find(a => a.state !== 'WORKING');
+          if (free) target = free;
+        }
 
         if (!target) {
           const free = state.agents.filter(a => a.state !== 'WORKING');
@@ -3573,28 +3894,82 @@
         }
 
         assignWork(target, fileOrMsg, 16000, opts);
-        if (!opts.skipLog) addLog(target.char.name, fileOrMsg, 'working', opts.source || 'sim');
+        if (!opts.skipLog) addLog(target.char.name, fileOrMsg, isReadingAction(opts.actionKind) ? 'read' : 'working', opts.source || 'sim');
+      }
+
+      function handleSessionDone(data) {
+        const convId = data.conversation_id || '';
+        const agentId = data.agent || '';
+        let released = [];
+        if (convId) {
+          released = state.agents.filter(a => a.state === 'WORKING' && a.conversationId === convId);
+        }
+        if (released.length === 0 && agentId) {
+          const resolved = resolveCharacter(agentId);
+          if (resolved) {
+            const found = state.agents.find(a => a.id === resolved.id && a.state === 'WORKING');
+            if (found) released = [found];
+          }
+        }
+        released.forEach(freeAgentToIdle);
+        const workingAgents = state.agents.filter(a => a.state === 'WORKING');
+        const msg = data.message || (released[0] ? `${released[0].char.name} concluiu etapa` : 'Subagente concluído');
+        addLog(released[0] ? released[0].char.name : 'Sessão', msg, 'idle', data.source || 'hook');
+        if (workingAgents.length > 0) {
+          updateStatusStrip(`Em paralelo: ${workingAgents.map(a => a.char.name).join(', ')}`, 'working');
+        } else {
+          updateStatusStrip(msg, 'working');
+        }
+        syncSquadUI();
       }
 
       function triggerSprint() {
         const pool = [...SAMPLE_FILES].sort(() => Math.random() - 0.5);
-        state.agents.forEach((ag, i) => assignWork(ag, pool[i % pool.length], 16000));
+        state.agents.forEach((ag, i) => assignWork(ag, pool[i % pool.length], 16000, { actionKind: 'code' }));
         addLog('Esquadrão', `Modo Sprint (${state.agents.length} agentes)`, 'working', 'sim');
         updateStatusStrip(`Modo Sprint ativo · ${state.agents.length} mesas`, 'working');
       }
 
+      function maybeSendDesktopNotification(msg) {
+        if (!state.notifyEnabled || typeof Notification === 'undefined') return;
+        if (Notification.permission !== 'granted') return;
+        if (Number(state.turnDurationS) < 10 && !document.hidden) return;
+        try {
+          const note = new Notification('Konoha Agent Office: Revisão pronta', {
+            body: `${state.projectName}: ${msg}`,
+            icon: '/icon.svg',
+            tag: 'konoha-review'
+          });
+          note.onclick = () => {
+            try { window.focus(); } catch (_) {}
+            note.close();
+          };
+        } catch (_) {}
+      }
+
       function triggerReviewState(customMsg, silent, source) {
         const msg = customMsg || 'Pronto para revisão humana';
-        const alreadyReview = state.agents.every(a => a.state === 'REVIEW');
+        const alreadyReview = state.agents.length > 0 && state.agents.every(a => a.state === 'REVIEW');
+        const isSim = !source || source === 'sim';
+        if ((!state.sseConnected || isSim) && state.turnStartedAt > 0) {
+          state.turnDurationS = Math.max(0, (Date.now() / 1000) - state.turnStartedAt);
+          state.turnStartedAt = 0;
+        }
         state.agents.forEach(ag => {
           const desk = DESKS[ag.deskIndex];
           ag.state = 'REVIEW';
+          ag.conversationId = '';
+          ag.actionKind = 'code';
+          ag.bookSpotIndex = -1;
           ag.tx = desk.standX;
           ag.ty = desk.standY;
           ag.holdingCoffee = false;
         });
         if (!state.sseConnected) state.gitDirty = true;
-        if (!silent && !alreadyReview) playReviewChime();
+        if (!silent && !alreadyReview) {
+          playReviewChime();
+          maybeSendDesktopNotification(msg);
+        }
         addLog('Sistema', msg, 'review', source || 'sim');
         updateStatusStrip(msg, 'review');
         syncSquadUI();
@@ -3602,6 +3977,11 @@
 
       function triggerIdleState(customMsg, dirtyCountOverride, source, skipLog) {
         const msg = customMsg || 'Pausa para café';
+        const isSim = !source || source === 'sim';
+        if ((!state.sseConnected || isSim) && state.turnStartedAt > 0) {
+          state.turnDurationS = Math.max(0, (Date.now() / 1000) - state.turnStartedAt);
+          state.turnStartedAt = 0;
+        }
         if (typeof dirtyCountOverride === 'number') {
           state.gitDirtyCount = dirtyCountOverride;
           state.gitDirty = dirtyCountOverride > 0;
@@ -3609,11 +3989,7 @@
           state.gitDirty = false;
           state.gitDirtyCount = 0;
         }
-        state.agents.forEach(ag => {
-          ag.state = 'IDLE';
-          ag.taskText = '';
-          pickRandomIdle(ag);
-        });
+        state.agents.forEach(freeAgentToIdle);
         if (!skipLog) addLog('Sistema', msg, 'idle', source || 'sim');
         updateStatusStrip(`${msg} · todas as mesas livres`, 'idle');
         syncSquadUI();
@@ -3693,6 +4069,34 @@
         }
       }
 
+      function formatMMSS(sec) {
+        const s = Math.max(0, Math.floor(sec));
+        const m = Math.floor(s / 60);
+        const rem = s % 60;
+        return String(m).padStart(2, '0') + ':' + String(rem).padStart(2, '0');
+      }
+
+      function updateTurnTimerUI() {
+        const el = document.getElementById('turnTimerLabel');
+        if (!el) return;
+        const working = state.agents.some(a => a.state === 'WORKING');
+        if (working && state.turnStartedAt > 0) {
+          const elapsed = Math.max(0, (Date.now() / 1000) - state.turnStartedAt);
+          el.textContent = formatMMSS(elapsed);
+          el.classList.add('running');
+          el.hidden = false;
+        } else if (state.turnDurationS > 0) {
+          const secs = Math.max(1, Math.round(state.turnDurationS));
+          el.textContent = `turno: ${secs}s`;
+          el.classList.remove('running');
+          el.hidden = false;
+        } else {
+          el.textContent = '';
+          el.classList.remove('running');
+          el.hidden = true;
+        }
+      }
+
       function updateStatusStrip(latestText, kind) {
         const working = state.agents.filter(a => a.state === 'WORKING').length;
         const review  = state.agents.filter(a => a.state === 'REVIEW').length;
@@ -3705,10 +4109,18 @@
         const overallState = working > 0 ? 'WORKING' : (review > 0 ? 'REVIEW' : 'IDLE');
         document.getElementById('latestStateBadge').textContent = overallState;
 
-        const gitEl = document.getElementById('gitStatusLabel');
-        gitEl.textContent = state.gitDirty
+        const gitText = state.gitDirty
           ? `git ${state.gitDirtyCount || 1} pend.`
           : 'git limpo';
+        ['gitStatusLabel', 'btnGitStrip'].forEach(elId => {
+          const el = document.getElementById(elId);
+          if (el) {
+            el.textContent = gitText;
+            el.classList.toggle('dirty', state.gitDirty);
+          }
+        });
+
+        updateTurnTimerUI();
 
         if (latestText) document.getElementById('latestEventText').textContent = latestText;
         if (kind) document.getElementById('latestDot').className = `dot dot-${kind}`;
@@ -3723,8 +4135,9 @@
         list.innerHTML = '';
         state.agents.forEach(ag => {
           const li = document.createElement('li');
-          const dotClass = ag.state === 'WORKING' ? 'dot-working' : (ag.state === 'REVIEW' ? 'dot-review' : 'dot-idle');
-          const label = ag.state === 'WORKING' ? 'Work' : (ag.state === 'REVIEW' ? 'Rev' : 'Idle');
+          const isRead = ag.state === 'WORKING' && isReadingAction(ag.actionKind);
+          const dotClass = ag.state === 'WORKING' ? (isRead ? 'dot-read' : 'dot-working') : (ag.state === 'REVIEW' ? 'dot-review' : 'dot-idle');
+          const label = ag.state === 'WORKING' ? (isRead ? 'Read' : 'Code') : (ag.state === 'REVIEW' ? 'Rev' : 'Idle');
           li.innerHTML = `
             <button type="button" class="squad-row" data-agent="${ag.id}" title="Clique para ver fala de ${escapeHtml(ag.char.name)}">
               <div class="squad-avatar">${SPRITE_SVG[ag.id]}</div>
@@ -3841,12 +4254,23 @@
           state.gitDirtyCount = data.dirty_files;
           state.gitDirty = data.dirty_files > 0;
         }
+        if (Array.isArray(data.dirty_list)) {
+          state.gitDirtyList = data.dirty_list;
+        }
+        if (typeof data.turn_started_at === 'number') {
+          state.turnStartedAt = data.turn_started_at;
+        }
+        if (typeof data.turn_duration_s === 'number') {
+          state.turnDurationS = data.turn_duration_s;
+        }
         if (typeof data.project === 'string' && data.project) state.projectName = data.project;
         if (typeof data.branch === 'string') state.branchName = data.branch;
         if (typeof data.root === 'string') state.projectRoot = data.root;
         if (typeof data.auto_follow === 'boolean') state.autoFollow = data.auto_follow;
         if (Array.isArray(data.recent_projects)) state.recentProjects = data.recent_projects;
         syncProjectUI();
+        updateTurnTimerUI();
+        if (state.gitModalOpen) renderGitModal();
       }
 
       function connectSSE() {
@@ -3883,10 +4307,24 @@
 
               if (evType === 'snapshot') {
                 state.hasServerSnapshot = true;
-                if (evState === 'working') {
+                if (Array.isArray(data.active_sessions) && data.active_sessions.length > 0) {
+                  state.agents.forEach(freeAgentToIdle);
+                  data.active_sessions.forEach(sess => {
+                    triggerFileEdit(sess.message || sess.file || 'Trabalhando...', sess.agent || null, true, {
+                      file: sess.file || '',
+                      source: src,
+                      conversationId: sess.conversation_id || '',
+                      actionKind: sess.action_kind || 'code',
+                      markDirty: false,
+                      skipLog: true
+                    });
+                  });
+                } else if (evState === 'working') {
                   triggerFileEdit(data.message || data.file || 'Trabalhando...', data.agent || null, true, {
                     file: data.file || '',
                     source: src,
+                    conversationId: data.conversation_id || '',
+                    actionKind: data.action_kind || 'code',
                     markDirty: false
                   });
                 } else if (evState === 'review') {
@@ -3894,6 +4332,11 @@
                 } else {
                   triggerIdleState(data.message || 'Escritório conectado', data.dirty_files, src, true);
                 }
+                return;
+              }
+
+              if (evType === 'session_done') {
+                handleSessionDone(data);
                 return;
               }
 
@@ -3911,6 +4354,8 @@
                 triggerFileEdit(display, data.agent || null, true, {
                   file: data.file || '',
                   source: src,
+                  conversationId: data.conversation_id || '',
+                  actionKind: data.action_kind || 'code',
                   markDirty: false
                 });
               } else if (evState === 'review' || evState === 'review_ready') {
@@ -4010,13 +4455,129 @@
         document.getElementById('hoverTip').style.opacity = '0';
       });
 
-      function setTheme(night) {
+      function resolveNightFromMode(mode) {
+        if (mode === 'night') return true;
+        if (mode === 'day') return false;
+        const hr = new Date().getHours();
+        return hr < 6 || hr >= 18;
+      }
+
+      function applyThemeMode(mode, silent) {
+        const valid = (mode === 'day' || mode === 'night' || mode === 'auto') ? mode : 'auto';
+        state.themeMode = valid;
+        const night = resolveNightFromMode(valid);
         state.isNight = night;
         document.documentElement.setAttribute('data-theme', night ? 'night' : 'day');
-        document.getElementById('iconSun').style.display  = night ? 'none' : 'block';
-        document.getElementById('iconMoon').style.display = night ? 'block' : 'none';
+        document.documentElement.setAttribute('data-theme-mode', valid);
+        document.getElementById('iconThemeAuto').style.display = valid === 'auto' ? 'block' : 'none';
+        document.getElementById('iconSun').style.display       = valid === 'day' ? 'block' : 'none';
+        document.getElementById('iconMoon').style.display      = valid === 'night' ? 'block' : 'none';
+        const lbl = document.getElementById('themeModeLabel');
+        if (lbl) lbl.textContent = valid === 'auto' ? 'Auto' : (valid === 'day' ? 'Dia' : 'Noite');
+        const btn = document.getElementById('btnTheme');
+        if (btn) {
+          btn.title = valid === 'auto'
+            ? 'Tema: Auto (06h-18h Dia) (T)'
+            : (valid === 'day' ? 'Tema: Dia (T)' : 'Tema: Noite (T)');
+        }
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) metaTheme.setAttribute('content', night ? '#141312' : '#F5F2EB');
+        if (!silent) {
+          try {
+            if (window.localStorage) window.localStorage.setItem(THEME_STORAGE_KEY, valid);
+          } catch (_) {}
+        }
+      }
+
+      function cycleThemeMode() {
+        const next = state.themeMode === 'auto' ? 'day' : (state.themeMode === 'day' ? 'night' : 'auto');
+        applyThemeMode(next, false);
+        playClickTone(600);
+      }
+
+      function initThemeMode() {
+        let saved = 'auto';
+        try {
+          if (window.localStorage) {
+            const raw = window.localStorage.getItem(THEME_STORAGE_KEY);
+            if (raw === 'auto' || raw === 'day' || raw === 'night') saved = raw;
+          }
+        } catch (_) {}
+        applyThemeMode(saved, true);
+        setInterval(() => {
+          if (state.themeMode === 'auto') applyThemeMode('auto', true);
+        }, 60000);
+      }
+
+      function syncNotifyUI() {
+        const btn = document.getElementById('btnNotify');
+        const onEl = document.getElementById('iconBellOn');
+        const offEl = document.getElementById('iconBellOff');
+        if (btn) {
+          btn.classList.toggle('btn-active', state.notifyEnabled);
+          btn.setAttribute('aria-pressed', String(state.notifyEnabled));
+        }
+        if (onEl) onEl.style.display = state.notifyEnabled ? 'block' : 'none';
+        if (offEl) offEl.style.display = state.notifyEnabled ? 'none' : 'block';
+      }
+
+      function saveNotifyPref(val) {
+        try {
+          if (window.localStorage) window.localStorage.setItem(NOTIFY_STORAGE_KEY, val ? '1' : '0');
+        } catch (_) {}
+      }
+
+      function initNotifyState() {
+        let saved = false;
+        try {
+          if (window.localStorage) saved = window.localStorage.getItem(NOTIFY_STORAGE_KEY) === '1';
+        } catch (_) {}
+        if (saved && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+          state.notifyEnabled = true;
+        } else {
+          state.notifyEnabled = false;
+        }
+        syncNotifyUI();
+      }
+
+      function toggleNotify() {
+        if (state.notifyEnabled) {
+          state.notifyEnabled = false;
+          saveNotifyPref(false);
+          syncNotifyUI();
+          showToast('Notificações desativadas.');
+          return;
+        }
+        if (typeof Notification === 'undefined') {
+          showToast('Notificações não suportadas neste navegador.');
+          return;
+        }
+        if (Notification.permission === 'granted') {
+          state.notifyEnabled = true;
+          saveNotifyPref(true);
+          syncNotifyUI();
+          playClickTone(660);
+          showToast('Notificações ativadas para revisão.');
+          return;
+        }
+        if (Notification.permission === 'denied') {
+          state.notifyEnabled = false;
+          saveNotifyPref(false);
+          syncNotifyUI();
+          showToast('Permissão bloqueada no navegador.');
+          return;
+        }
+        Notification.requestPermission().then((perm) => {
+          state.notifyEnabled = perm === 'granted';
+          saveNotifyPref(state.notifyEnabled);
+          syncNotifyUI();
+          if (state.notifyEnabled) {
+            playClickTone(660);
+            showToast('Notificações ativadas para revisão.');
+          } else {
+            showToast('Permissão de notificação não concedida.');
+          }
+        }).catch(() => {});
       }
 
       function toggleSound() {
@@ -4096,6 +4657,64 @@
         document.getElementById('guideModal').classList.remove('open');
       }
 
+      function gitBadgeClass(status) {
+        const s = String(status || '').toUpperCase();
+        if (s.includes('D')) return 'git-badge-d';
+        if (s.includes('A') || s === '??') return 'git-badge-a';
+        return 'git-badge-m';
+      }
+
+      function renderGitModal() {
+        const metaEl = document.getElementById('gitModalMeta');
+        const bodyEl = document.getElementById('gitModalBody');
+        const branchTxt = state.branchName ? state.branchName : (state.projectName || 'local');
+        const count = state.gitDirtyCount || state.gitDirtyList.length;
+        metaEl.textContent = state.gitDirty ? `${branchTxt} · ${count} pendente(s)` : `${branchTxt} · limpo`;
+
+        if (!state.sseConnected) {
+          bodyEl.innerHTML = '<div class="git-empty mono">Servidor local offline: conecte ao servidor para listar os arquivos do Git.</div>';
+          return;
+        }
+        if (!state.gitDirtyList || state.gitDirtyList.length === 0) {
+          if (state.gitDirtyCount > 0) {
+            bodyEl.innerHTML = `<div class="git-empty mono">${state.gitDirtyCount} alteração(ões) pendente(s) no repositório.</div>`;
+          } else {
+            bodyEl.innerHTML = '<div class="git-empty mono">Repositório limpo: nenhuma alteração pendente no git status.</div>';
+          }
+          return;
+        }
+        const itemsHtml = state.gitDirtyList.map(item => `
+          <li class="git-file-row">
+            <span class="git-badge ${gitBadgeClass(item.status)} mono">${escapeHtml(item.status || 'M')}</span>
+            <span class="git-file-path mono" title="${escapeHtml(item.path)}">${escapeHtml(item.path)}</span>
+          </li>
+        `).join('');
+        const extra = state.gitDirtyCount > state.gitDirtyList.length
+          ? `<div class="status-msg mono">Exibindo ${state.gitDirtyList.length} de ${state.gitDirtyCount} arquivos alterados.</div>`
+          : '';
+        bodyEl.innerHTML = `<ul class="git-file-list">${itemsHtml}</ul>${extra}`;
+      }
+
+      async function openGitModal() {
+        state.gitModalOpen = true;
+        document.getElementById('gitFilesModal').classList.add('open');
+        if (state.sseConnected) {
+          try {
+            const resp = await fetch('/health');
+            if (resp.ok) {
+              const info = await resp.json();
+              applyServerMetadata(info);
+            }
+          } catch (_) {}
+        }
+        renderGitModal();
+      }
+
+      function closeGitModal() {
+        state.gitModalOpen = false;
+        document.getElementById('gitFilesModal').classList.remove('open');
+      }
+
       function renderProjectModal() {
         const ul = document.getElementById('recentProjectsList');
         if (!state.sseConnected) {
@@ -4159,17 +4778,6 @@
         }
       }
 
-      function setTab(tab) {
-        state.activeTab = tab;
-        const isAct = tab === 'activity';
-        document.getElementById('tabBtnActivity').classList.toggle('active', isAct);
-        document.getElementById('tabBtnActivity').setAttribute('aria-selected', String(isAct));
-        document.getElementById('tabBtnSimulator').classList.toggle('active', !isAct);
-        document.getElementById('tabBtnSimulator').setAttribute('aria-selected', String(!isAct));
-        document.getElementById('panelActivity').hidden = !isAct;
-        document.getElementById('panelSimulator').hidden = isAct;
-      }
-
       document.getElementById('btnRoster').addEventListener('click', openModal);
       document.getElementById('btnCloseModal').addEventListener('click', closeModal);
       document.getElementById('rosterModal').addEventListener('click', (e) => {
@@ -4205,10 +4813,17 @@
         applyProjectChange({ root: val });
       });
 
-      document.getElementById('btnTheme').addEventListener('click', () => setTheme(!state.isNight));
+      document.getElementById('btnTheme').addEventListener('click', cycleThemeMode);
+      document.getElementById('btnNotify').addEventListener('click', toggleNotify);
       document.getElementById('btnSound').addEventListener('click', toggleSound);
       document.getElementById('btnCompact').addEventListener('click', () => toggleCompact());
       document.getElementById('btnInspector').addEventListener('click', toggleInspector);
+      document.getElementById('gitStatusLabel').addEventListener('click', openGitModal);
+      document.getElementById('btnGitStrip').addEventListener('click', openGitModal);
+      document.getElementById('btnCloseGitModal').addEventListener('click', closeGitModal);
+      document.getElementById('gitFilesModal').addEventListener('click', (e) => {
+        if (e.target.id === 'gitFilesModal') closeGitModal();
+      });
       document.getElementById('btnClearLog').addEventListener('click', () => {
         state.logs = [];
         renderLogs();
@@ -4238,9 +4853,6 @@
         } catch (_) {}
       });
 
-      document.getElementById('tabBtnActivity').addEventListener('click', () => setTab('activity'));
-      document.getElementById('tabBtnSimulator').addEventListener('click', () => setTab('simulator'));
-
       document.getElementById('simEdit').addEventListener('click', () => {
         const f = SAMPLE_FILES[Math.floor(Math.random() * SAMPLE_FILES.length)];
         triggerFileEdit(f);
@@ -4254,7 +4866,24 @@
         const input = document.getElementById('dispatchFile');
         const val = input.value.trim();
         if (!val) return;
-        triggerFileEdit(val, document.getElementById('dispatchAgent').value);
+        const selAgent = document.getElementById('dispatchAgent').value;
+        let kind = 'code';
+        let cleanVal = val;
+        let targetAgent = selAgent;
+        if (/^read:\s*/i.test(val)) {
+          kind = 'read';
+          cleanVal = val.replace(/^read:\s*/i, '').trim() || 'Inspecionando código';
+          if (targetAgent === 'auto') targetAgent = 'neji';
+        } else if (/^search:\s*/i.test(val)) {
+          kind = 'search';
+          cleanVal = val.replace(/^search:\s*/i, '').trim() || 'Pesquisando referências';
+          if (targetAgent === 'auto') targetAgent = 'jiraiya';
+        } else if (selAgent === 'neji') {
+          kind = 'read';
+        } else if (selAgent === 'jiraiya') {
+          kind = 'search';
+        }
+        triggerFileEdit(cleanVal, targetAgent, false, { actionKind: kind, source: 'sim' });
         input.value = '';
       });
 
@@ -4283,6 +4912,7 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+          if (state.gitModalOpen) { closeGitModal(); return; }
           if (state.guideModalOpen) { closeGuideModal(); return; }
           if (state.projectModalOpen) { closeProjectModal(); return; }
           if (state.modalOpen) { closeModal(); return; }
@@ -4292,7 +4922,7 @@
         const k = e.key.toLowerCase();
         if (k === 'e') state.modalOpen ? closeModal() : openModal();
         else if (k === 'g' || e.key === '?') state.guideModalOpen ? closeGuideModal() : openGuideModal();
-        else if (k === 't') setTheme(!state.isNight);
+        else if (k === 't') cycleThemeMode();
         else if (k === 'm') toggleSound();
         else if (k === 'p') toggleInspector();
         else if (k === 'c') toggleCompact();
@@ -4302,15 +4932,18 @@
       // 13. BOOTSTRAP IMEDIATO (SEM DEPENDER DE FONTES EXTERNAS)
       // =======================================================================
       function init() {
+        initThemeMode();
+        initNotifyState();
         rebuildActiveAgents();
         syncProjectUI();
-        addLog('Sistema', 'Agent Office pronto (25 sprites 20×24)', 'idle', 'init');
+        addLog('Sistema', 'Agent Office v1.2 pronto (25 sprites 20x24)', 'idle', 'init');
         connectSSE();
+        setInterval(updateTurnTimerUI, 500);
         // Demonstração inicial apenas se não houver servidor SSE respondendo
         setTimeout(() => {
           if (!state.sseConnected && !state.hasServerSnapshot) {
-            triggerFileEdit('server.py', 'naruto');
-            triggerFileEdit('styles/theme.css', 'konan');
+            triggerFileEdit('server.py', 'naruto', false, { actionKind: 'code' });
+            triggerFileEdit('Lendo theme.css', 'neji', false, { actionKind: 'read' });
           }
         }, 650);
         gameLoop();

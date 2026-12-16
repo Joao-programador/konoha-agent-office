@@ -39,10 +39,12 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
     event_name = str(hook_data.get("hookEventName") or "")
     cwd = hook_data.get("cwd") or ""
     workspaces = hook_data.get("workspacePaths")
+    conversation_id = str(hook_data.get("conversationId") or hook_data.get("conversation_id") or "")
     base_ctx: dict[str, Any] = {
         "source": "hook",
         "cwd": cwd,
         "workspacePaths": workspaces if isinstance(workspaces, list) else [],
+        "conversation_id": conversation_id,
     }
 
     if event_name == "SessionStart":
@@ -56,6 +58,7 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
             **base_ctx,
             "type": "working",
             "state": "working",
+            "action_kind": "plan",
             "agent": "kakashi",
             "message": "Analisando solicitação...",
         }
@@ -81,12 +84,13 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
         file_path = _extract_file_path(args)
         short = _short_name(file_path) if file_path else ""
 
-        if any(k in tool_name for k in ("write_file", "edit_file", "replace", "create_or_update")):
+        if any(k in tool_name for k in ("write_file", "write_to_file", "edit_file", "replace", "create_or_update")):
             msg = f"Erro em {short}" if (has_error and short) else (f"Editando {short}" if short else "Editando arquivo")
             return {
                 **base_ctx,
                 "type": "file_change" if file_path else "working",
                 "state": "working",
+                "action_kind": "code",
                 "file": file_path,
                 "message": msg,
             }
@@ -97,6 +101,7 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
                 **base_ctx,
                 "type": "working",
                 "state": "working",
+                "action_kind": "read",
                 "agent": "neji",
                 "message": msg,
             }
@@ -113,13 +118,21 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
                 agent, msg = "minato", "Executando terminal"
             if has_error:
                 msg = f"Falha: {msg}"
-            return {**base_ctx, "type": "working", "state": "working", "agent": agent, "message": msg}
+            return {
+                **base_ctx,
+                "type": "working",
+                "state": "working",
+                "action_kind": "code",
+                "agent": agent,
+                "message": msg,
+            }
 
         if any(k in tool_name for k in ("search_web", "read_url", "fetch", "browser")):
             return {
                 **base_ctx,
                 "type": "working",
                 "state": "working",
+                "action_kind": "search",
                 "agent": "jiraiya",
                 "message": "Pesquisando referências",
             }
@@ -129,6 +142,7 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
                 **base_ctx,
                 "type": "working",
                 "state": "working",
+                "action_kind": "orchestrate",
                 "agent": "shikamaru",
                 "message": "Orquestrando agentes",
             }
@@ -138,6 +152,7 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
                 **base_ctx,
                 "type": "working",
                 "state": "working",
+                "action_kind": "code",
                 "agent": "tobirama",
                 "message": "Consultando MCP",
             }
@@ -146,6 +161,7 @@ def build_event(hook_data: dict[str, Any]) -> dict[str, Any] | None:
             **base_ctx,
             "type": "working",
             "state": "working",
+            "action_kind": "code",
             "agent": "kakashi",
             "message": f"Passo: {tool_name[:28]}",
         }

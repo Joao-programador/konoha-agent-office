@@ -25,6 +25,8 @@ DEFAULT_HTTP_PORT = int(os.environ.get("AGENT_OFFICE_PORT", "4321"))
 DEFAULT_UDP_PORT = int(os.environ.get("AGENT_OFFICE_UDP_PORT", "4322"))
 MAX_WATCH_FILES = 6000
 MAX_RECENT_PROJECTS = 8
+MAX_DIRTY_LIST = 40
+SESSION_TTL_SECONDS = 45.0
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 IGNORE_DIRS = {
@@ -82,6 +84,18 @@ CHARACTER_ALIASES: dict[str, tuple[str, ...]] = {
     "killerbee": ("24_killer_b", "killer_b", "killer b", "killerbee"),
     "karin": ("25_sarada", "sarada", "karin"),
 }
+
+ROSTER_FALLBACK_ORDER: list[str] = [
+    "naruto",
+    "itachi",
+    "kakashi",
+    "shikamaru",
+    "rocklee",
+    "hinata",
+    "konan",
+    "sasuke",
+    *[a for a in CHARACTER_ALIASES if a not in {"naruto", "itachi", "kakashi", "shikamaru", "rocklee", "hinata", "konan", "sasuke"}],
+]
 
 _RE_TEST_PATH = re.compile(
     r"(?:^|/)(?:tests?|__tests__|spec)(?:/|$)|(?:^|/)(?:test_[^/]+|[^/]+_test\.[^/]+|[^/]+\.(?:spec|test)\.[^/]+|conftest\.py|pytest\.ini)$"
@@ -272,17 +286,24 @@ def _run_git(root: Path, args: list[str]) -> tuple[int, str]:
         return 1, ""
 
 
-def inspect_git(root: Path | None) -> tuple[int, str]:
-    """Retorna (dirty_count, branch_name) do repositório ou (0, '')."""
+def inspect_git(root: Path | None) -> tuple[int, str, list[dict[str, str]]]:
+    """Retorna (dirty_count, branch_name, dirty_list) do repositório ou (0, '', [])."""
     if not root or not root.is_dir():
-        return 0, ""
+        return 0, "", []
     rc, out = _run_git(root, ["status", "--porcelain"])
     if rc != 0:
-        return 0, ""
-    dirty = sum(1 for line in out.splitlines() if line.strip())
+        return 0, "", []
+    lines = [line for line in out.splitlines() if line.strip()]
+    dirty = len(lines)
+    dirty_list: list[dict[str, str]] = []
+    for line in lines[:MAX_DIRTY_LIST]:
+        status = line[:2].strip() or "M"
+        path = line[3:].strip() if len(line) > 3 else line.strip()
+        if path:
+            dirty_list.append({"status": status, "path": path})
     rc_br, out_br = _run_git(root, ["rev-parse", "--abbrev-ref", "HEAD"])
     branch = out_br.strip() if rc_br == 0 else ""
-    return dirty, branch
+    return dirty, branch, dirty_list
 
 
 class OfficeHub:
@@ -304,9 +325,12 @@ class OfficeHub:
         self._clients: set[queue.Queue[str]] = set()
         self.state = "idle"
         self.last_activity = 0.0
-        self.dirty_count, self.branch = inspect_git(self.root)
+        self.dirty_count, self.branch, self.dirty_list = inspect_git(self.root)
         self.root_generation = 0
         self.active_agents: dict[str, dict[str, Any]] = {}
+        self.sessions: dict[str, dict[str, Any]] = {}
+        self.turn_started_at = 0.0
+        self.turn_duration_s = 0.0
         self.recent_projects: list[str] = self._load_recent_projects()
         if self.root:
             self._record_recent_unlocked(self.root)
@@ -316,6 +340,14 @@ class OfficeHub:
             message="Escritório conectado" if self.root else "Aguardando atividade do Antigravity",
             source="server",
         )
+        self.last_event["dirty_files"] = self.dirty_count
+        self.last_event["dirty_list"] = list(self.dirty_list)
+        self.last_event["project"] = self.project_name()
+        self.last_event["branch"] = self.branch
+        self.last_event["root"] = str(self.root) if self.root else ""
+        self.last_event["turn_started_at"] = 0.0
+        self.last_event["turn_duration_s"] = 0.0
+        self.last_event["active_sessions"] = []
 
     def _recent_file(self) -> Path:
         return self.data_dir / "recent_projects.json"
@@ -358,6 +390,56 @@ class OfficeHub:
             return "Aguardando projeto"
         return self.root.name or str(self.root)
 
+    def _active_sessions_unlocked(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "conversation_id": s["conversation_id"],
+                "agent": s["agent"],
+                "action_kind": s.get("action_kind", "code"),
+                "message": s.get("message", ""),
+                "file": s.get("file", ""),
+                "ts": s.get("ts", 0.0),
+            }
+            for s in self.sessions.values()
+        ]
+
+    def _prune_stale_sessions_unlocked(self, now: float) -> list[dict[str, Any]]:
+        stale_keys = [
+            cid
+            for cid, sess in self.sessions.items()
+            if (now - float(sess.get("ts", 0.0))) > SESSION_TTL_SECONDS
+        ]
+        pruned: list[dict[str, Any]] = []
+        for cid in stale_keys:
+            sess = self.sessions.pop(cid, None)
+            if sess:
+                pruned.append(sess)
+        if pruned:
+            still_used = {s.get("agent") for s in self.sessions.values() if s.get("agent")}
+            for sess in pruned:
+                ag = sess.get("agent")
+                if ag and ag not in still_used:
+                    self.active_agents.pop(ag, None)
+        return pruned
+
+    def _resolve_session_agent_unlocked(self, conv_key: str | None, desired_agent: str) -> str:
+        if conv_key is None:
+            return desired_agent
+        busy_by_others = {
+            s.get("agent")
+            for cid, s in self.sessions.items()
+            if cid != conv_key and s.get("agent")
+        }
+        if desired_agent not in busy_by_others:
+            return desired_agent
+        existing = self.sessions.get(conv_key)
+        if existing and existing.get("agent") and existing["agent"] not in busy_by_others:
+            return str(existing["agent"])
+        for cand in ROSTER_FALLBACK_ORDER:
+            if cand not in busy_by_others:
+                return cand
+        return desired_agent
+
     def _build_event(
         self,
         *,
@@ -367,6 +449,8 @@ class OfficeHub:
         source: str,
         agent: str = "",
         file_rel: str = "",
+        conversation_id: str = "",
+        action_kind: str = "",
     ) -> dict[str, Any]:
         return {
             "type": event_type,
@@ -375,28 +459,33 @@ class OfficeHub:
             "file": file_rel,
             "message": message[:80],
             "source": source,
-            "dirty_files": self.dirty_count,
-            "project": self.project_name(),
-            "branch": self.branch,
-            "root": str(self.root) if self.root else "",
+            "conversation_id": conversation_id,
+            "action_kind": action_kind,
             "timestamp": time.time(),
         }
 
     def snapshot_payload(self) -> dict[str, Any]:
         with self._lock:
+            self._prune_stale_sessions_unlocked(time.time())
             return {
                 "type": "snapshot",
                 "state": self.state,
                 "agent": self.last_event.get("agent", ""),
                 "file": self.last_event.get("file", ""),
                 "message": self.last_event.get("message", "Escritório conectado"),
+                "action_kind": self.last_event.get("action_kind", ""),
+                "conversation_id": self.last_event.get("conversation_id", ""),
                 "source": "server",
                 "dirty_files": self.dirty_count,
+                "dirty_list": list(self.dirty_list),
                 "project": self.project_name(),
                 "branch": self.branch,
                 "root": str(self.root) if self.root else "",
                 "auto_follow": self.auto_follow,
                 "recent_projects": list(self.recent_projects),
+                "turn_started_at": self.turn_started_at,
+                "turn_duration_s": self.turn_duration_s,
+                "active_sessions": self._active_sessions_unlocked(),
                 "timestamp": time.time(),
             }
 
@@ -423,40 +512,63 @@ class OfficeHub:
                 except queue.Empty:
                     pass
 
-    def broadcast(self, event: dict[str, Any]) -> None:
-        event.setdefault("timestamp", time.time())
+    def _broadcast_unlocked(self, event: dict[str, Any], now: float | None = None) -> tuple[str, list[queue.Queue[str]]]:
+        now = time.time() if now is None else now
+        event.setdefault("timestamp", now)
         ev_type = str(event.get("type") or "").lower()
         state = str(event.get("state") or ev_type or "idle").lower()
-        now = time.time()
 
-        with self._lock:
-            is_meta_sync = ev_type in {"git_sync", "project_change"}
-            if not is_meta_sync:
-                if state in {"working", "file_change", "file_changed"}:
-                    self.state = "working"
+        is_meta_sync = ev_type in {"git_sync", "project_change"}
+        if not is_meta_sync:
+            if ev_type == "session_done":
+                self.state = "working"
+                self.last_activity = now
+            elif state in {"working", "file_change", "file_changed"}:
+                prev_state = self.state
+                self.state = "working"
+                self.last_activity = now
+                if prev_state != "working" or self.turn_started_at <= 0.0:
+                    self.turn_started_at = now
+                    self.turn_duration_s = 0.0
+                ag = event.get("agent")
+                if ag:
+                    self.active_agents[ag] = {"task": event.get("message", ""), "ts": now}
+            elif state == "review":
+                if self.turn_started_at > 0.0:
+                    self.turn_duration_s = round(max(0.0, now - self.turn_started_at), 2)
+                    self.turn_started_at = 0.0
+                self.state = "review"
+                self.sessions.clear()
+                if event.get("source") == "mcp":
                     self.last_activity = now
-                    ag = event.get("agent")
-                    if ag:
-                        self.active_agents[ag] = {"task": event.get("message", ""), "ts": now}
-                elif state == "review":
-                    self.state = "review"
-                    if event.get("source") == "mcp":
-                        self.last_activity = now
-                elif state == "idle":
-                    self.state = "idle"
-                    self.active_agents.clear()
-                    if event.get("source") == "mcp":
-                        self.last_activity = now
+            elif state == "idle":
+                if self.turn_started_at > 0.0:
+                    self.turn_duration_s = round(max(0.0, now - self.turn_started_at), 2)
+                    self.turn_started_at = 0.0
+                self.state = "idle"
+                self.active_agents.clear()
+                self.sessions.clear()
+                if event.get("source") == "mcp":
+                    self.last_activity = now
 
-            event.setdefault("dirty_files", self.dirty_count)
-            event.setdefault("project", self.project_name())
-            event.setdefault("branch", self.branch)
-            event.setdefault("root", str(self.root) if self.root else "")
-            if not is_meta_sync:
-                self.last_event = event
-            payload = json.dumps(event, ensure_ascii=False)
-            clients = list(self._clients)
+        event.setdefault("dirty_files", self.dirty_count)
+        event.setdefault("dirty_list", list(self.dirty_list))
+        event.setdefault("project", self.project_name())
+        event.setdefault("branch", self.branch)
+        event.setdefault("root", str(self.root) if self.root else "")
+        event.setdefault("turn_started_at", self.turn_started_at)
+        event.setdefault("turn_duration_s", self.turn_duration_s)
+        event.setdefault("active_sessions", self._active_sessions_unlocked())
+        if not is_meta_sync:
+            self.last_event = event
+        payload = json.dumps(event, ensure_ascii=False)
+        clients = list(self._clients)
+        return payload, clients
 
+    def broadcast(self, event: dict[str, Any]) -> None:
+        now = time.time()
+        with self._lock:
+            payload, clients = self._broadcast_unlocked(event, now=now)
         self._push_to_clients(clients, payload)
 
     def set_root(self, new_root: Path, *, source: str = "server", announce: bool = True) -> bool:
@@ -476,10 +588,11 @@ class OfficeHub:
         if not changed:
             return False
 
-        dirty, branch = inspect_git(resolved)
+        dirty, branch, dirty_list = inspect_git(resolved)
         with self._lock:
             self.dirty_count = dirty
             self.branch = branch
+            self.dirty_list = dirty_list
 
         if announce:
             self.broadcast(
@@ -507,6 +620,9 @@ class OfficeHub:
             if detected:
                 self.set_root(detected, source=source, announce=(self.root is None or detected != self.root))
 
+        raw_conv = str(data.get("conversation_id") or data.get("conversationId") or "").strip()
+        conv_key: str | None = raw_conv if raw_conv else ("" if source == "hook" else None)
+
         ev_type = str(data.get("type") or "").lower()
         if ev_type == "session_start":
             snap = self.snapshot_payload()
@@ -516,31 +632,70 @@ class OfficeHub:
             return {"ok": True, "state": self.state}
 
         if ev_type == "turn_done":
-            dirty, branch = inspect_git(self.root)
+            dirty, branch, dirty_list = inspect_git(self.root)
+            now = time.time()
+            payload: str | None = None
+            clients: list[queue.Queue[str]] = []
             with self._lock:
                 self.dirty_count = dirty
                 self.branch = branch
+                self.dirty_list = dirty_list
                 prev_state = self.state
-            if dirty > 0:
-                self.broadcast(
-                    self._build_event(
-                        event_type="review",
-                        state="review",
-                        agent="sasuke",
-                        message=f"{dirty} arquivo(s) para revisar",
-                        source=source,
+                self._prune_stale_sessions_unlocked(now)
+                removed = self.sessions.pop(raw_conv, None)
+                removed_agent = str(removed.get("agent") or "") if removed else ""
+                if removed_agent:
+                    still_used = {s.get("agent") for s in self.sessions.values() if s.get("agent")}
+                    if removed_agent not in still_used:
+                        self.active_agents.pop(removed_agent, None)
+                remaining = len(self.sessions)
+                if remaining > 0:
+                    payload, clients = self._broadcast_unlocked(
+                        self._build_event(
+                            event_type="session_done",
+                            state="working",
+                            agent=removed_agent,
+                            message=f"{removed_agent or 'Sessão'} concluiu etapa",
+                            source=source,
+                            conversation_id=raw_conv,
+                            action_kind="code",
+                        ),
+                        now=now,
                     )
-                )
-            elif prev_state != "idle":
-                self.broadcast(
-                    self._build_event(
-                        event_type="idle",
-                        state="idle",
-                        message="Tarefa concluída · pausa para café",
-                        source=source,
+                elif dirty > 0:
+                    payload, clients = self._broadcast_unlocked(
+                        self._build_event(
+                            event_type="review",
+                            state="review",
+                            agent="sasuke",
+                            message=f"{dirty} arquivo(s) para revisar",
+                            source=source,
+                            conversation_id=raw_conv,
+                        ),
+                        now=now,
                     )
-                )
-            return {"ok": True, "state": self.state, "dirty_files": dirty}
+                elif prev_state != "idle" or removed is not None:
+                    payload, clients = self._broadcast_unlocked(
+                        self._build_event(
+                            event_type="idle",
+                            state="idle",
+                            message="Tarefa concluída · pausa para café",
+                            source=source,
+                            conversation_id=raw_conv,
+                        ),
+                        now=now,
+                    )
+                cur_state = self.state
+                cur_duration = self.turn_duration_s
+            if payload is not None:
+                self._push_to_clients(clients, payload)
+            return {
+                "ok": True,
+                "state": cur_state,
+                "active_sessions": remaining,
+                "dirty_files": dirty,
+                "turn_duration_s": cur_duration,
+            }
 
         state = str(data.get("state") or ev_type or "working").lower()
         if state in {"file_change", "file_changed"}:
@@ -557,14 +712,18 @@ class OfficeHub:
             except (ValueError, OSError):
                 pass
 
-        agent = normalize_agent_id(data.get("agent"))
-        if not agent:
+        desired_agent = normalize_agent_id(data.get("agent"))
+        if not desired_agent:
             if file_rel:
-                agent = pick_agent_for_file(file_rel)
+                desired_agent = pick_agent_for_file(file_rel)
             elif state == "review":
-                agent = "sasuke"
+                desired_agent = "sasuke"
             else:
-                agent = "kakashi"
+                desired_agent = "kakashi"
+
+        action_kind = str(data.get("action_kind") or "code").strip().lower()
+        if action_kind not in {"code", "read", "search", "plan", "orchestrate"}:
+            action_kind = "code"
 
         message = str(data.get("message") or "").strip()
         if not message:
@@ -577,23 +736,52 @@ class OfficeHub:
             else:
                 message = "Trabalhando..."
 
-        if state == "working" and self.root:
-            dirty, branch = inspect_git(self.root)
-            with self._lock:
-                self.dirty_count = dirty
-                self.branch = branch
+        now = time.time()
+        with self._lock:
+            self._prune_stale_sessions_unlocked(now)
+            if state == "working":
+                agent = self._resolve_session_agent_unlocked(conv_key, desired_agent)
+                if conv_key is not None:
+                    prev_sess = self.sessions.get(conv_key)
+                    if prev_sess:
+                        prev_ag = prev_sess.get("agent")
+                        if prev_ag and prev_ag != agent:
+                            still_used = {
+                                s.get("agent")
+                                for cid, s in self.sessions.items()
+                                if cid != conv_key and s.get("agent")
+                            }
+                            if prev_ag not in still_used:
+                                self.active_agents.pop(prev_ag, None)
+                    self.sessions[conv_key] = {
+                        "conversation_id": conv_key,
+                        "agent": agent,
+                        "action_kind": action_kind,
+                        "message": message[:80],
+                        "file": file_rel,
+                        "ts": now,
+                    }
+            else:
+                agent = desired_agent
 
-        self.broadcast(
-            self._build_event(
-                event_type="file_change" if file_rel else state,
-                state=state,
-                agent=agent,
-                file_rel=file_rel,
-                message=message,
-                source=source,
+            payload, clients = self._broadcast_unlocked(
+                self._build_event(
+                    event_type="file_change" if file_rel else state,
+                    state=state,
+                    agent=agent,
+                    file_rel=file_rel,
+                    message=message,
+                    source=source,
+                    conversation_id=raw_conv,
+                    action_kind=action_kind if state == "working" else "",
+                ),
+                now=now,
             )
-        )
-        return {"ok": True, "state": self.state}
+            cur_state = self.state
+            cur_sessions = len(self.sessions)
+
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "state": cur_state, "agent": agent, "active_sessions": cur_sessions}
 
     def client_count(self) -> int:
         with self._lock:
@@ -601,6 +789,7 @@ class OfficeHub:
 
     def health_payload(self, udp_port: int) -> dict[str, Any]:
         with self._lock:
+            self._prune_stale_sessions_unlocked(time.time())
             return {
                 "status": "ok",
                 "pid": os.getpid(),
@@ -610,6 +799,10 @@ class OfficeHub:
                 "project": self.project_name(),
                 "branch": self.branch,
                 "dirty_files": self.dirty_count,
+                "dirty_list": list(self.dirty_list),
+                "turn_started_at": self.turn_started_at,
+                "turn_duration_s": self.turn_duration_s,
+                "active_sessions": self._active_sessions_unlocked(),
                 "auto_follow": self.auto_follow,
                 "udp_port": udp_port,
                 "uptime_s": round(time.time() - self.started_at, 1),
@@ -666,6 +859,7 @@ class RepoWatcher(threading.Thread):
                 last_activity = self.hub.last_activity
                 prev_dirty = self.hub.dirty_count
                 prev_branch = self.hub.branch
+                prev_dirty_list = list(self.hub.dirty_list)
 
             if gen != self._tracked_generation:
                 self._mtimes = self._scan_files(root)
@@ -682,10 +876,11 @@ class RepoWatcher(threading.Thread):
                 self._mtimes = current
 
                 if changed and (now - self._last_git_check) >= 1.5:
-                    dirty, branch = inspect_git(root)
+                    dirty, branch, dirty_list = inspect_git(root)
                     with self.hub._lock:
                         self.hub.dirty_count = dirty
                         self.hub.branch = branch
+                        self.hub.dirty_list = dirty_list
                     self._last_git_check = now
 
                 for rel in changed[:6]:
@@ -697,16 +892,18 @@ class RepoWatcher(threading.Thread):
                             "state": "working",
                             "file": rel,
                             "agent": agent,
+                            "action_kind": "code",
                             "message": f"Editando {short_name}",
                             "source": "watcher",
                         }
                     )
 
                 if now - self._last_git_check >= 4.0:
-                    dirty, branch = inspect_git(root)
+                    dirty, branch, dirty_list = inspect_git(root)
                     with self.hub._lock:
                         self.hub.dirty_count = dirty
                         self.hub.branch = branch
+                        self.hub.dirty_list = dirty_list
                     self._last_git_check = now
 
                     # Se estava em revisão e o usuário fez commit/limpeza, volta para idle
@@ -716,18 +913,20 @@ class RepoWatcher(threading.Thread):
                                 "type": "idle",
                                 "state": "idle",
                                 "dirty_files": 0,
+                                "dirty_list": [],
                                 "message": "Repositório limpo · pausa para café",
                                 "source": "watcher",
                             }
                         )
                         continue
-                    if dirty != prev_dirty or branch != prev_branch:
+                    if dirty != prev_dirty or branch != prev_branch or dirty_list != prev_dirty_list:
                         self.hub.broadcast(
                             {
                                 "type": "git_sync",
                                 "state": state,
                                 "agent": self.hub.last_event.get("agent", ""),
                                 "dirty_files": dirty,
+                                "dirty_list": dirty_list,
                                 "message": (
                                     f"{dirty} arquivo(s) pendentes"
                                     if dirty > 0
@@ -737,17 +936,38 @@ class RepoWatcher(threading.Thread):
                             }
                         )
 
+            pruned_to_notify: list[dict[str, Any]] = []
             with self.hub._lock:
+                pruned = self.hub._prune_stale_sessions_unlocked(now)
                 state = self.hub.state
                 last_activity = self.hub.last_activity
                 dirty_now = self.hub.dirty_count
+                has_sessions = len(self.hub.sessions) > 0
+                if pruned and has_sessions:
+                    pruned_to_notify = pruned
 
-            if state == "working" and last_activity > 0 and (now - last_activity) >= self.hub.idle_seconds:
+            for sess in pruned_to_notify:
+                ag = str(sess.get("agent") or "")
+                cid = str(sess.get("conversation_id") or "")
+                self.hub.broadcast(
+                    {
+                        "type": "session_done",
+                        "state": "working",
+                        "agent": ag,
+                        "conversation_id": cid,
+                        "action_kind": "code",
+                        "message": f"{ag or 'Sessão'} expirou por inatividade",
+                        "source": "watcher",
+                    }
+                )
+
+            if state == "working" and not has_sessions and last_activity > 0 and (now - last_activity) >= self.hub.idle_seconds:
                 if root:
-                    dirty_now, branch_now = inspect_git(root)
+                    dirty_now, branch_now, dirty_list_now = inspect_git(root)
                     with self.hub._lock:
                         self.hub.dirty_count = dirty_now
                         self.hub.branch = branch_now
+                        self.hub.dirty_list = dirty_list_now
                 if dirty_now > 0:
                     self.hub.broadcast(
                         {
@@ -765,6 +985,7 @@ class RepoWatcher(threading.Thread):
                             "type": "idle",
                             "state": "idle",
                             "dirty_files": 0,
+                            "dirty_list": [],
                             "message": "Pausa para o café",
                             "source": "watcher",
                         }
@@ -875,11 +1096,16 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
 
             if path == "/projects":
                 with hub._lock:
+                    hub._prune_stale_sessions_unlocked(time.time())
                     recent = list(hub.recent_projects)
                     current_root = str(hub.root) if hub.root else ""
                     auto_follow = hub.auto_follow
                     branch = hub.branch
                     dirty = hub.dirty_count
+                    dirty_list = list(hub.dirty_list)
+                    turn_started_at = hub.turn_started_at
+                    turn_duration_s = hub.turn_duration_s
+                    active_sessions = hub._active_sessions_unlocked()
                 self._send_json(
                     200,
                     {
@@ -888,7 +1114,12 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                             "project": hub.project_name(),
                             "branch": branch,
                             "dirty_files": dirty,
+                            "dirty_list": dirty_list,
                         },
+                        "dirty_list": dirty_list,
+                        "turn_started_at": turn_started_at,
+                        "turn_duration_s": turn_duration_s,
+                        "active_sessions": active_sessions,
                         "auto_follow": auto_follow,
                         "recent": recent,
                     },
@@ -964,7 +1195,7 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
 
 
 class ReusableThreadingHTTPServer(ThreadingHTTPServer):
-    allow_reuse_address = True
+    allow_reuse_address = os.name != "nt"
     daemon_threads = True
 
     def handle_error(self, request: Any, client_address: Any) -> None:
@@ -984,6 +1215,14 @@ def _check_existing_instance(port: int) -> dict[str, Any] | None:
     return None
 
 
+def _port_is_closed(port: int) -> bool:
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+            return False
+    except OSError:
+        return True
+
+
 def _request_shutdown(port: int) -> bool:
     req = urllib.request.Request(f"http://127.0.0.1:{port}/shutdown", data=b"{}", method="POST")
     try:
@@ -991,9 +1230,9 @@ def _request_shutdown(port: int) -> bool:
             pass
     except (urllib.error.URLError, OSError):
         return False
-    for _ in range(20):
+    for _ in range(30):
         time.sleep(0.1)
-        if _check_existing_instance(port) is None:
+        if _port_is_closed(port):
             return True
     return False
 
@@ -1059,14 +1298,27 @@ def main() -> None:
 
     udp_server = UdpEventServer(hub=hub, port=args.udp_port)
     udp_active = udp_server.start_bind()
+    if not udp_active and args.replace:
+        for _ in range(20):
+            time.sleep(0.1)
+            udp_active = udp_server.start_bind()
+            if udp_active:
+                break
     if udp_active:
         udp_server.start()
 
     server_ref: dict[str, ThreadingHTTPServer] = {}
-    server = ReusableThreadingHTTPServer(
-        ("127.0.0.1", args.port),
-        make_handler(hub, html_path, args.udp_port if udp_active else 0, server_ref),
-    )
+    handler_cls = make_handler(hub, html_path, args.udp_port if udp_active else 0, server_ref)
+    server: ReusableThreadingHTTPServer | None = None
+    for attempt in range(20):
+        try:
+            server = ReusableThreadingHTTPServer(("127.0.0.1", args.port), handler_cls)
+            break
+        except OSError:
+            if not args.replace or attempt == 19:
+                raise
+            time.sleep(0.1)
+    assert server is not None
     server_ref["instance"] = server
 
     root_label = str(initial_root) if initial_root else "auto-follow via Antigravity"
@@ -1081,9 +1333,9 @@ def main() -> None:
     except KeyboardInterrupt:
         print("\nEncerrando Agent Office...", flush=True)
     finally:
-        watcher.stop()
-        udp_server.stop()
         server.server_close()
+        udp_server.stop()
+        watcher.stop()
 
 
 if __name__ == "__main__":
