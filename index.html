@@ -1275,6 +1275,175 @@
     .status-msg.error {
       color: #b63e44;
     }
+
+    /* Simulator Clarifying Banner & Complete User Guide Modal */
+    .sim-banner {
+      padding: 8px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--ink-secondary);
+      line-height: 1.35;
+    }
+
+    .modal-card-guide {
+      max-width: 780px;
+    }
+
+    .guide-nav {
+      padding: 8px 16px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    .guide-body {
+      padding: 16px 18px 20px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .guide-section {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .guide-section:last-child {
+      border-bottom: none;
+      padding-bottom: 0;
+    }
+
+    .guide-h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--ink);
+      letter-spacing: -0.01em;
+    }
+
+    .guide-p {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.5;
+    }
+
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .guide-card {
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .guide-card-head {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .guide-card-desc {
+      font-size: 11px;
+      color: var(--ink-secondary);
+      line-height: 1.4;
+    }
+
+    .guide-list {
+      margin: 0;
+      padding-left: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 12px;
+      color: var(--ink-secondary);
+      line-height: 1.45;
+    }
+
+    .guide-list strong {
+      color: var(--ink);
+    }
+
+    .guide-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+
+    .guide-table th,
+    .guide-table td {
+      text-align: left;
+      padding: 6px 8px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+
+    .guide-table th {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--ink-muted);
+      font-weight: 600;
+    }
+
+    .guide-table td {
+      color: var(--ink-secondary);
+    }
+
+    .guide-table td:first-child {
+      color: var(--ink);
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .kbd-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+
+    .kbd-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 9px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface-recessed);
+      font-size: 11.5px;
+      color: var(--ink-secondary);
+    }
+
+    @media (max-width: 700px) {
+      .guide-grid,
+      .kbd-grid {
+        grid-template-columns: 1fr;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1315,6 +1484,16 @@
           </svg>
           <span class="btn-label-full">Elenco (25)</span>
           <span class="kbd-hint mono hide-xs">E</span>
+        </button>
+
+        <button id="btnGuide" type="button" class="btn" title="Guia completo de uso (G)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+            <line x1="12" y1="17" x2="12.01" y2="17" />
+          </svg>
+          <span class="btn-label-full">Guia</span>
+          <span class="kbd-hint mono hide-xs">G</span>
         </button>
 
         <button id="btnTheme" type="button" class="btn btn-icon" title="Alternar Dia / Noite (T)" aria-label="Alternar Dia e Noite">
@@ -1416,6 +1595,10 @@
           <!-- ABA SIMULADOR / CONTROLES -->
           <div id="panelSimulator" class="inspector-panel" role="tabpanel" hidden>
             <div class="sim-body">
+              <div class="sim-banner">
+                <span>Simulação visual local (não edita arquivos reais).</span>
+                <button id="btnSimOpenGuide" type="button" class="mini-btn" style="flex-shrink:0; border-color:var(--border);">Ver guia</button>
+              </div>
               <div class="sim-grid">
                 <button id="simEdit" type="button" class="btn sim-btn">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>
@@ -1530,6 +1713,148 @@
           <span class="field-label">Projetos recentes</span>
           <ul id="recentProjectsList" class="project-list"></ul>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL "GUIA COMPLETO DE COMO USAR" -->
+  <div id="guideModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="guideModalTitle">
+    <div class="modal-card modal-card-guide">
+      <div class="modal-head">
+        <div class="modal-title-group">
+          <h2 id="guideModalTitle" class="modal-title">Guia Completo de Uso</h2>
+          <span class="modal-counter mono">Konoha Agent Office</span>
+        </div>
+        <button id="btnCloseGuideModal" type="button" class="btn btn-icon" title="Fechar (Esc)" aria-label="Fechar guia">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
+        </button>
+      </div>
+
+      <div class="guide-nav">
+        <button type="button" class="chip" data-guide-target="guideSecAuto">Como funciona</button>
+        <button type="button" class="chip" data-guide-target="guideSecStates">Estados e cenário</button>
+        <button type="button" class="chip" data-guide-target="guideSecRoles">25 Shinobis</button>
+        <button type="button" class="chip" data-guide-target="guideSecPanel">Painel lateral</button>
+        <button type="button" class="chip" data-guide-target="guideSecShortcuts">Atalhos e dia a dia</button>
+      </div>
+
+      <div id="guideBody" class="guide-body">
+        <section id="guideSecAuto" class="guide-section">
+          <h3 class="guide-h3">1. Funcionamento Automático (Zero Cliques)</h3>
+          <p class="guide-p">
+            Você não precisa apertar nada para o escritório funcionar. Basta deixar esta janela aberta enquanto trabalha no Antigravity:
+          </p>
+          <ul class="guide-list">
+            <li><strong>Hooks do Antigravity (tempo real, 0 tokens):</strong> sempre que o agente planeja, lê código, edita arquivos, roda comandos no terminal, pesquisa referências ou termina uma resposta, o plugin envia um aviso leve em menos de 1 ms para o escritório.</li>
+            <li><strong>Monitoramento do repositório:</strong> o servidor também observa arquivos alterados em disco e o <code>git status</code> do projeto ativo.</li>
+            <li><strong>Troca automática de projeto (auto-follow):</strong> quando você muda de projeto no Antigravity, o escritório detecta o novo repositório sozinho. Para travar em uma pasta específica, clique no botão do projeto na barra superior.</li>
+          </ul>
+        </section>
+
+        <section id="guideSecStates" class="guide-section">
+          <h3 class="guide-h3">2. Estados do Escritório e Sinais Visuais</h3>
+          <div class="guide-grid">
+            <div class="guide-card">
+              <span class="guide-card-head"><span class="dot dot-working"></span>WORKING (Ativo)</span>
+              <span class="guide-card-desc">O ninja especialista corre para uma das 6 mesas, acende o LED laranja e exibe no balão o arquivo ou tarefa atual.</span>
+            </div>
+            <div class="guide-card">
+              <span class="guide-card-head"><span class="dot dot-review"></span>REVIEW (Revisão)</span>
+              <span class="guide-card-desc">Quando a resposta termina com alterações pendentes no Git, os ninjas ficam em alerta (<code>! N arq.</code>) e toca um sininho suave. Ao fazer <code>git commit</code>, volta para pausa.</span>
+            </div>
+            <div class="guide-card">
+              <span class="guide-card-head"><span class="dot dot-idle"></span>IDLE (Pausa / Café)</span>
+              <span class="guide-card-desc">Sem tarefas ativas nem pendências no Git, a equipe circula pela área de convivência, toma café e descansa.</span>
+            </div>
+          </div>
+          <ul class="guide-list">
+            <li><strong>Mural na parede:</strong> exibe o nome do projeto ativo, branch atual, estado geral (<code>WORK</code>, <code>REV</code> ou <code>IDLE</code>) e 6 LEDs sincronizados com as mesas.</li>
+            <li><strong>Interações na cena:</strong> clique em qualquer shinobi para ver a frase dele, ou clique na <strong>Mini-Kurama</strong> no sofá para fazer carinho.</li>
+          </ul>
+        </section>
+
+        <section id="guideSecRoles" class="guide-section">
+          <h3 class="guide-h3">3. Roteamento por Especialidade (25 Shinobis)</h3>
+          <p class="guide-p">
+            As 6 mesas recebem automaticamente o especialista da área (e você pode escolher quem fica fixo clicando em <strong>Elenco (25)</strong>):
+          </p>
+          <table class="guide-table">
+            <thead>
+              <tr>
+                <th>Shinobi</th>
+                <th>Quando entra em cena</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Hinata</td>
+                <td>Testes (<code>test_*.py</code>, <code>*_test.*</code>, <code>/tests/</code>) e execução de suítes (<code>pytest</code> / <code>unittest</code>).</td>
+              </tr>
+              <tr>
+                <td>Konan</td>
+                <td>Interface e visual (<code>.css</code>, <code>.html</code>, <code>.svg</code>, <code>.tsx</code>, <code>/ui/</code>, <code>/components/</code>).</td>
+              </tr>
+              <tr>
+                <td>Gaara</td>
+                <td>Banco de dados e schema (<code>.sql</code>, <code>.sqlite</code>, <code>migrations/</code>, <code>models</code>).</td>
+              </tr>
+              <tr>
+                <td>Orochimaru</td>
+                <td>Autenticação e segurança (<code>auth</code>, <code>oauth</code>, <code>jwt</code>, <code>crypto</code>, <code>permissions</code>).</td>
+              </tr>
+              <tr>
+                <td>Minato</td>
+                <td>Infra, deploy e terminal (<code>Dockerfile</code>, CI/CD, scripts <code>.ps1</code> / <code>.sh</code>, comandos).</td>
+              </tr>
+              <tr>
+                <td>Tenten (Hinata Bege)</td>
+                <td>Configuração e Git (<code>.yaml</code>, <code>.toml</code>, <code>.json</code>, <code>.env</code>, <code>.gitignore</code>, comandos <code>git</code>).</td>
+              </tr>
+              <tr>
+                <td>Sai</td>
+                <td>Documentação e notas (<code>README.md</code>, <code>.md</code>, <code>.txt</code>, <code>/docs/</code>).</td>
+              </tr>
+              <tr>
+                <td>Kaguya</td>
+                <td>Ciência de dados e notebooks (<code>.ipynb</code>, <code>.parquet</code>, <code>.csv</code>, <code>ml/</code>).</td>
+              </tr>
+              <tr>
+                <td>Neji / Jiraiya / Shikamaru</td>
+                <td>Neji lê arquivos; Jiraiya pesquisa referências/web; Shikamaru coordena subagentes e workflows.</td>
+              </tr>
+              <tr>
+                <td>Naruto / Itachi / Kakashi / Sasuke / Rock Lee</td>
+                <td>Código geral (<code>.py</code>, <code>.ts</code>, <code>.js</code>, <code>.go</code>, <code>.rs</code>), planejamento de arquitetura e revisão final (Sasuke).</td>
+              </tr>
+            </tbody>
+          </table>
+        </section>
+
+        <section id="guideSecPanel" class="guide-section">
+          <h3 class="guide-h3">4. Entendendo o Painel Lateral</h3>
+          <ul class="guide-list">
+            <li><strong>Aba Atividade (uso real):</strong> mostra os 6 ninjas ativos agora e o log cronológico com a origem de cada evento: <span class="mono">hook</span> (Antigravity), <span class="mono">watcher</span> (disco/Git), <span class="mono">mcp</span> (marco manual), <span class="mono">sse</span> (conexão) ou <span class="mono">sim</span> (teste manual).</li>
+            <li><strong>Aba Controles (Simulador + Servidor):</strong> os 4 botões (<em>Editar arquivo</em>, <em>Modo Sprint</em>, <em>Pronto p/ Revisão</em>, <em>Pausa / Café</em>) e o campo <code>ex: tests/test_auth.py</code> são <strong>apenas um simulador visual no navegador</strong> para testar as animações quando quiser. Eles nunca alteram seus arquivos reais.</li>
+            <li><strong>Controles reais do servidor:</strong> no bloco inferior da aba <em>Controles</em> ficam os botões reais de <strong>Projeto</strong> (trocar pasta) e <strong>Encerrar</strong> (desliga o servidor com confirmação em 2 cliques).</li>
+          </ul>
+        </section>
+
+        <section id="guideSecShortcuts" class="guide-section">
+          <h3 class="guide-h3">5. Atalhos de Teclado e Uso Diário no Windows</h3>
+          <div class="kbd-grid">
+            <div class="kbd-item"><span>Abrir ou fechar este Guia</span><kbd class="kbd-hint mono">G</kbd></div>
+            <div class="kbd-item"><span>Abrir ou fechar Elenco (25)</span><kbd class="kbd-hint mono">E</kbd></div>
+            <div class="kbd-item"><span>Alternar Dia / Noite</span><kbd class="kbd-hint mono">T</kbd></div>
+            <div class="kbd-item"><span>Modo Compacto (janela pequena)</span><kbd class="kbd-hint mono">C</kbd></div>
+            <div class="kbd-item"><span>Abrir ou recolher painel lateral</span><kbd class="kbd-hint mono">P</kbd></div>
+            <div class="kbd-item"><span>Silenciar ou ativar som</span><kbd class="kbd-hint mono">M</kbd></div>
+            <div class="kbd-item"><span>Fechar qualquer janela aberta</span><kbd class="kbd-hint mono">Esc</kbd></div>
+            <div class="kbd-item"><span>Instalar como App no Chrome/Edge</span><span class="mono" style="font-size:10.5px;">Menu &gt; Instalar app</span></div>
+          </div>
+          <p class="guide-p">
+            Para abrir no dia a dia sem janela preta de terminal, use o atalho <strong>Konoha Agent Office</strong> na sua Área de Trabalho (ele inicia o servidor silenciosamente em <code>127.0.0.1:4321</code> e abre a janela dedicada).
+          </p>
+        </section>
       </div>
     </div>
   </div>
@@ -2483,6 +2808,7 @@
         activeTab: 'activity',
         modalOpen: false,
         projectModalOpen: false,
+        guideModalOpen: false,
         modalPreview: 'idle',
         modalSearch: '',
         gitDirty: false,
@@ -3760,6 +4086,16 @@
         document.getElementById('projectModal').classList.remove('open');
       }
 
+      function openGuideModal() {
+        state.guideModalOpen = true;
+        document.getElementById('guideModal').classList.add('open');
+      }
+
+      function closeGuideModal() {
+        state.guideModalOpen = false;
+        document.getElementById('guideModal').classList.remove('open');
+      }
+
       function renderProjectModal() {
         const ul = document.getElementById('recentProjectsList');
         if (!state.sseConnected) {
@@ -3838,6 +4174,19 @@
       document.getElementById('btnCloseModal').addEventListener('click', closeModal);
       document.getElementById('rosterModal').addEventListener('click', (e) => {
         if (e.target.id === 'rosterModal') closeModal();
+      });
+
+      document.getElementById('btnGuide').addEventListener('click', openGuideModal);
+      document.getElementById('btnSimOpenGuide').addEventListener('click', openGuideModal);
+      document.getElementById('btnCloseGuideModal').addEventListener('click', closeGuideModal);
+      document.getElementById('guideModal').addEventListener('click', (e) => {
+        if (e.target.id === 'guideModal') closeGuideModal();
+      });
+      document.querySelectorAll('[data-guide-target]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const target = document.getElementById(btn.dataset.guideTarget);
+          if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
       });
 
       document.getElementById('btnProject').addEventListener('click', openProjectModal);
@@ -3934,6 +4283,7 @@
 
       window.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
+          if (state.guideModalOpen) { closeGuideModal(); return; }
           if (state.projectModalOpen) { closeProjectModal(); return; }
           if (state.modalOpen) { closeModal(); return; }
         }
@@ -3941,6 +4291,7 @@
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
         if (k === 'e') state.modalOpen ? closeModal() : openModal();
+        else if (k === 'g' || e.key === '?') state.guideModalOpen ? closeGuideModal() : openGuideModal();
         else if (k === 't') setTheme(!state.isNight);
         else if (k === 'm') toggleSound();
         else if (k === 'p') toggleInspector();
