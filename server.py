@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Konoha Agent Office — servidor local HTTP/SSE + listener UDP (Python stdlib)."""
+"""Konoha Agent Office HQ — servidor local HTTP/SSE + listener UDP multi-andar (Python stdlib)."""
 
 from __future__ import annotations
 
 import argparse
+from collections import OrderedDict
 from datetime import datetime
 import hashlib
 import json
@@ -17,6 +18,7 @@ import threading
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,13 +27,23 @@ from typing import Any
 DEFAULT_HTTP_PORT = int(os.environ.get("AGENT_OFFICE_PORT", "4321"))
 DEFAULT_UDP_PORT = int(os.environ.get("AGENT_OFFICE_UDP_PORT", "4322"))
 MAX_WATCH_FILES = 6000
-MAX_RECENT_PROJECTS = 8
+MAX_RECENT_PROJECTS = 10
 MAX_DIRTY_LIST = 40
 MAX_CHAT_HISTORY = 60
-MAX_TRACKED_TRANSCRIPTS = 6
+MAX_LOGS_PER_FLOOR = 40
+MAX_FLOORS = 12
+MAX_TRACKED_TRANSCRIPTS = 16
 MAX_TRANSCRIPT_TAIL_BYTES = 262_144
 SESSION_TTL_SECONDS = 45.0
 CREATE_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+FLOOR_THEMES = ("konoha", "anbu", "cafe", "zen")
+DEFAULT_THEME_SQUADS: dict[str, list[str]] = {
+    "konoha": ["naruto", "kakashi", "konan", "itachi", "hinata", "sai"],
+    "anbu": ["kakashi", "orochimaru", "tobirama", "sasuke", "minato", "karin"],
+    "cafe": ["itachi", "gaara", "konan", "shikamaru", "rocklee", "killerbee"],
+    "zen": ["sai", "jiraiya", "hashirama", "tsunade", "neji", "tenten"],
+}
 
 IGNORE_DIRS = {
     ".git",
@@ -98,7 +110,11 @@ ROSTER_FALLBACK_ORDER: list[str] = [
     "hinata",
     "konan",
     "sasuke",
-    *[a for a in CHARACTER_ALIASES if a not in {"naruto", "itachi", "kakashi", "shikamaru", "rocklee", "hinata", "konan", "sasuke"}],
+    *[
+        a
+        for a in CHARACTER_ALIASES
+        if a not in {"naruto", "itachi", "kakashi", "shikamaru", "rocklee", "hinata", "konan", "sasuke"}
+    ],
 ]
 
 _RE_TEST_PATH = re.compile(
@@ -125,12 +141,12 @@ _RE_DOCS_PATH = re.compile(
 
 MANIFEST_JSON = json.dumps(
     {
-        "name": "Konoha Agent Office",
+        "name": "Konoha Agent Office HQ",
         "short_name": "Agent Office",
-        "description": "Escritório pixel art em tempo real para acompanhar agentes no Antigravity.",
+        "description": "Prédio multi-andar em pixel art para acompanhar múltiplas conversas no Antigravity.",
         "start_url": "/",
         "display": "standalone",
-        "background_color": "#141312",
+        "background_color": "#131210",
         "theme_color": "#C85A28",
         "icons": [
             {
@@ -207,7 +223,10 @@ def pick_agent_for_file(rel_path: str) -> str:
         or _RE_INFRA_PATH.search(lower)
     ):
         return "minato"
-    if ext in {".css", ".scss", ".sass", ".less", ".html", ".htm", ".svg", ".jsx", ".tsx", ".vue", ".svelte"} or _RE_UI_PATH.search(lower):
+    if (
+        ext in {".css", ".scss", ".sass", ".less", ".html", ".htm", ".svg", ".jsx", ".tsx", ".vue", ".svelte"}
+        or _RE_UI_PATH.search(lower)
+    ):
         return "konan"
     if (
         ext in {".yml", ".yaml", ".toml", ".ini", ".cfg", ".conf", ".json", ".jsonc"}
@@ -219,11 +238,28 @@ def pick_agent_for_file(rel_path: str) -> str:
         return "kaguya"
     if ext in {".sql", ".db", ".sqlite", ".sqlite3", ".prisma"} or _RE_DB_PATH.search(lower):
         return "gaara"
-    if ext in {".md", ".mdx", ".rst", ".txt", ".adoc"} or _RE_DOCS_PATH.search(lower) or name.split(".", 1)[0] in {"readme", "license", "changelog"}:
+    if (
+        ext in {".md", ".mdx", ".rst", ".txt", ".adoc"}
+        or _RE_DOCS_PATH.search(lower)
+        or name.split(".", 1)[0] in {"readme", "license", "changelog"}
+    ):
         return "sai"
 
     idx = int(hashlib.md5(lower.encode("utf-8")).hexdigest(), 16) % len(GENERAL_AGENTS)
     return GENERAL_AGENTS[idx]
+
+
+def _pick_theme_for_name(name: str, count_hint: int = 0) -> str:
+    lower = _strip_accents(name or "").lower()
+    if "agent-office" in lower or "konoha" in lower or "shinobi" in lower:
+        return "konoha"
+    if any(k in lower for k in ("auth", "sec", "oauth", "infra", "kernel", "cli", "mcp", "server")):
+        return "anbu"
+    if any(k in lower for k in ("bot", "chat", "api", "pay", "web", "app", "front", "ui")):
+        return "cafe"
+    if any(k in lower for k in ("doc", "zen", "plan", "study", "wiki", "note")):
+        return "zen"
+    return FLOOR_THEMES[count_hint % len(FLOOR_THEMES)]
 
 
 def _is_broad_container(path: Path) -> bool:
@@ -261,7 +297,6 @@ def resolve_project_root(candidate: str | Path | None, workspace_paths: list[str
         if not p.is_dir():
             continue
 
-        # Sobe até encontrar .git (parando antes da raiz/HOME)
         cur = p
         home = Path.home().resolve()
         while cur != cur.parent and cur != home:
@@ -280,6 +315,11 @@ _RE_STRIP_BLOCKS = re.compile(
     re.DOTALL,
 )
 _RE_GOAL_MARKERS = re.compile(r"<!--\s*GOAL_(?:COMPLETE|CANCELLED)\s*-->")
+_RE_SUBAGENT_MSG = re.compile(
+    r"\[Message\][^\n]*?\bsender=([^\s\]]+)[^\n]*?\bcontent=(.*)",
+    re.DOTALL,
+)
+_RE_TITLE_STRIP = re.compile(r"[`*_>#\[\]]+|@\[[^\]]+\]")
 
 
 def _clean_user_text(raw: str) -> str:
@@ -295,6 +335,34 @@ def _clean_user_text(raw: str) -> str:
 
 def _clean_assistant_text(raw: str) -> str:
     return _RE_GOAL_MARKERS.sub("", str(raw or "")).strip()
+
+
+def _make_title_snippet(text: str, max_len: int = 38) -> str:
+    for line in str(text or "").splitlines():
+        s = _RE_TITLE_STRIP.sub("", line).strip()
+        s = re.sub(r"\s+", " ", s).strip(" :-.")
+        if not s:
+            continue
+        if len(s) > max_len:
+            return s[: max_len - 1].rstrip() + "…"
+        return s
+    return ""
+
+
+def _extract_subagent_meta(raw: str) -> tuple[str, str] | None:
+    """Detecta SYSTEM_MESSAGE enviado por um agente pai para um subagente (ignora task notifications)."""
+    text = str(raw or "")
+    m = _RE_SUBAGENT_MSG.search(text)
+    if not m:
+        return None
+    sender = m.group(1).strip()
+    if not sender or "/" in sender or sender.lower() in {"system", "user"}:
+        return None
+    content = m.group(2).replace("</SYSTEM_MESSAGE>", "").strip()
+    if content.startswith(("Task id ", "[BROWSER_HOST_FACTS")):
+        return None
+    title_hint = _make_title_snippet(content, max_len=34) or "Subagente ativo"
+    return sender, title_hint
 
 
 def _parse_iso_ts(raw_ts: Any) -> float:
@@ -340,7 +408,7 @@ def _summarize_tool_calls(raw_calls: Any) -> list[str]:
 
 
 class TranscriptTailer:
-    """Lê incrementalmente transcript_full.jsonl / transcript.jsonl por byte offset."""
+    """Lê incrementalmente transcript_full.jsonl / transcript.jsonl por byte offset, isolado por floor_id."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -364,11 +432,35 @@ class TranscriptTailer:
             return p
         return None
 
-    def _parse_entry(self, entry: dict[str, Any], conv_id: str, agent: str) -> dict[str, Any] | None:
+    def _parse_entry(self, entry: dict[str, Any], floor_id: str, conv_id: str, agent: str) -> dict[str, Any] | None:
         ev_type = str(entry.get("type") or "")
         step_idx = int(entry.get("step_index") or 0)
         ts = _parse_iso_ts(entry.get("created_at"))
-        cid = conv_id or "main"
+        cid = conv_id or floor_id or "main"
+
+        if ev_type == "SYSTEM_MESSAGE":
+            if step_idx > 4:
+                return None
+            sub_meta = _extract_subagent_meta(entry.get("content") or "")
+            if not sub_meta:
+                return None
+            parent_id, title_hint = sub_meta
+            if conv_id and parent_id == conv_id:
+                return None
+            key = (cid, step_idx, "subagent_meta")
+            if key in self._seen_keys:
+                return None
+            self._seen_keys.add(key)
+            return {
+                "id": f"{cid}:{step_idx}:meta",
+                "kind": "floor_meta",
+                "floor_id": floor_id,
+                "conversation_id": conv_id,
+                "is_subagent": True,
+                "parent_conv_id": parent_id,
+                "title_hint": title_hint,
+                "timestamp": ts,
+            }
 
         if ev_type == "USER_INPUT":
             text = _clean_user_text(entry.get("content") or "")
@@ -384,9 +476,12 @@ class TranscriptTailer:
                 "id": f"{cid}:{step_idx}:user",
                 "kind": "chat",
                 "role": "user",
+                "floor_id": floor_id,
                 "conversation_id": conv_id,
                 "agent": "user",
                 "text": text[:12000],
+                "title_hint": _make_title_snippet(text),
+                "is_subagent": False,
                 "thinking": "",
                 "tools": [],
                 "timestamp": ts,
@@ -420,6 +515,7 @@ class TranscriptTailer:
                     "id": f"{cid}:{step_idx}:thought",
                     "kind": "thought",
                     "role": "assistant",
+                    "floor_id": floor_id,
                     "conversation_id": conv_id,
                     "agent": agent or "kakashi",
                     "text": "",
@@ -443,6 +539,7 @@ class TranscriptTailer:
                 "id": f"{cid}:{step_idx}:assistant",
                 "kind": "chat",
                 "role": "assistant",
+                "floor_id": floor_id,
                 "conversation_id": conv_id,
                 "agent": agent or "kakashi",
                 "text": content[:24000],
@@ -469,7 +566,9 @@ class TranscriptTailer:
             offset = 0
             meta["partial"] = ""
 
-        if is_initial and st.st_size > MAX_TRANSCRIPT_TAIL_BYTES:
+        head_meta_items: list[dict[str, Any]] = []
+        tail_skip_head = is_initial and st.st_size > MAX_TRANSCRIPT_TAIL_BYTES
+        if tail_skip_head:
             offset = st.st_size - MAX_TRANSCRIPT_TAIL_BYTES
 
         if st.st_size == offset:
@@ -478,8 +577,42 @@ class TranscriptTailer:
 
         try:
             with path.open("rb") as fh:
+                if tail_skip_head:
+                    fh.seek(0)
+                    head_chunk = fh.read(32_768).decode("utf-8", errors="replace")
+                    for raw_h in head_chunk.splitlines()[:12]:
+                        hs = raw_h.strip()
+                        if not hs:
+                            continue
+                        try:
+                            hobj = json.loads(hs)
+                        except json.JSONDecodeError:
+                            continue
+                        if not isinstance(hobj, dict):
+                            continue
+                        htype = str(hobj.get("type") or "")
+                        if htype == "USER_INPUT":
+                            htxt = _clean_user_text(hobj.get("content") or "")
+                            if htxt:
+                                head_meta_items.append(
+                                    {
+                                        "id": f"{meta['conversation_id']}:head:meta",
+                                        "kind": "floor_meta",
+                                        "floor_id": meta["floor_id"],
+                                        "conversation_id": meta["conversation_id"],
+                                        "is_subagent": False,
+                                        "title_hint": _make_title_snippet(htxt),
+                                        "timestamp": time.time(),
+                                    }
+                                )
+                                break
+                        elif htype == "SYSTEM_MESSAGE":
+                            parsed_meta = self._parse_entry(hobj, meta["floor_id"], meta["conversation_id"], meta["agent"])
+                            if parsed_meta and parsed_meta.get("kind") == "floor_meta":
+                                head_meta_items.append(parsed_meta)
+                                break
                 fh.seek(offset)
-                if is_initial and offset > 0:
+                if tail_skip_head and offset > 0:
                     fh.readline()
                 chunk = fh.read()
                 new_offset = fh.tell()
@@ -497,7 +630,7 @@ class TranscriptTailer:
         else:
             meta["partial"] = ""
 
-        parsed: list[dict[str, Any]] = []
+        parsed: list[dict[str, Any]] = list(head_meta_items)
         for raw_line in lines:
             s = raw_line.strip()
             if not s:
@@ -507,16 +640,23 @@ class TranscriptTailer:
             except json.JSONDecodeError:
                 continue
             if isinstance(obj, dict):
-                item = self._parse_entry(obj, meta["conversation_id"], meta["agent"])
+                item = self._parse_entry(obj, meta["floor_id"], meta["conversation_id"], meta["agent"])
                 if item:
                     parsed.append(item)
         return parsed, is_initial
 
-    def register_and_poll(self, raw_path: str, conversation_id: str, agent: str) -> tuple[list[dict[str, Any]], bool]:
+    def register_and_poll(
+        self,
+        raw_path: str,
+        conversation_id: str,
+        agent: str,
+        floor_id: str = "",
+    ) -> tuple[list[dict[str, Any]], bool]:
         target = self._resolve_target(raw_path)
         if not target:
             return [], False
         key = str(target)
+        resolved_floor = floor_id or (f"conv:{conversation_id}" if conversation_id else "")
         with self._lock:
             existing = self._sources.get(key)
             if existing is None:
@@ -525,6 +665,7 @@ class TranscriptTailer:
                     self._sources.pop(oldest, None)
                 self._sources[key] = {
                     "path": target,
+                    "floor_id": resolved_floor,
                     "conversation_id": conversation_id,
                     "agent": agent or "kakashi",
                     "offset": 0,
@@ -533,6 +674,8 @@ class TranscriptTailer:
                     "last_seen": time.time(),
                 }
             else:
+                if resolved_floor:
+                    existing["floor_id"] = resolved_floor
                 if conversation_id:
                     existing["conversation_id"] = conversation_id
                 if agent:
@@ -548,10 +691,29 @@ class TranscriptTailer:
                 items.extend(parsed)
         return items
 
-    def reset_seen(self) -> None:
+    def rebind_floor(self, old_floor_id: str, new_floor_id: str) -> None:
         with self._lock:
-            self._pending_thinking.clear()
-            self._pending_tools.clear()
+            for meta in self._sources.values():
+                if meta.get("floor_id") == old_floor_id:
+                    meta["floor_id"] = new_floor_id
+
+    def remove_floor(self, floor_id: str) -> None:
+        with self._lock:
+            doomed = [k for k, meta in self._sources.items() if meta.get("floor_id") == floor_id]
+            for k in doomed:
+                self._sources.pop(k, None)
+
+    def reset_seen(self, floor_id: str | None = None) -> None:
+        with self._lock:
+            if not floor_id:
+                self._pending_thinking.clear()
+                self._pending_tools.clear()
+                return
+            for meta in self._sources.values():
+                if meta.get("floor_id") == floor_id:
+                    cid = meta.get("conversation_id") or floor_id or "main"
+                    self._pending_thinking.pop(cid, None)
+                    self._pending_tools.pop(cid, None)
 
 
 def _run_git(root: Path, args: list[str]) -> tuple[int, str]:
@@ -590,52 +752,248 @@ def inspect_git(root: Path | None) -> tuple[int, str, list[dict[str, str]]]:
     return dirty, branch, dirty_list
 
 
+class FloorState:
+    """Representa um Andar (conversa ou projeto) completamente isolado dentro do Shinobi HQ."""
+
+    def __init__(
+        self,
+        *,
+        uid: str,
+        kind: str,
+        name: str,
+        root: Path | None = None,
+        branch: str = "",
+        dirty_count: int = 0,
+        dirty_list: list[dict[str, str]] | None = None,
+        theme: str = "konoha",
+        squad: list[str] | None = None,
+        title: str = "",
+        custom_title: bool = False,
+        is_subagent: bool = False,
+        parent_floor_id: str = "",
+        conversation_id: str = "",
+    ) -> None:
+        self.uid = uid
+        self.kind = kind
+        self.name = name or "Aguardando projeto"
+        self.title = title
+        self.custom_title = custom_title
+        self.is_subagent = is_subagent
+        self.parent_floor_id = parent_floor_id
+        self.conversation_id = conversation_id
+        self.root = root.resolve() if root else None
+        self.branch = branch
+        self.dirty_count = dirty_count
+        self.dirty_list: list[dict[str, str]] = list(dirty_list or [])
+        self.theme = theme if theme in FLOOR_THEMES else "konoha"
+        self.squad: list[str] = list(squad or DEFAULT_THEME_SQUADS.get(self.theme, DEFAULT_THEME_SQUADS["konoha"]))[:6]
+        self.state = "idle"
+        self.created_at = time.time()
+        self.updated_at = self.created_at
+        self.last_activity = 0.0
+        self.turn_started_at = 0.0
+        self.turn_duration_s = 0.0
+        self.active_agents: dict[str, dict[str, Any]] = {}
+        self.sessions: dict[str, dict[str, Any]] = {}
+        self._conv_agents: dict[str, str] = {}
+        self.chat_history: list[dict[str, Any]] = []
+        self.live_thoughts: dict[str, dict[str, Any]] = {}
+        self.logs: list[dict[str, Any]] = []
+        self.last_message = "Andar pronto"
+        self.last_agent = ""
+        self.last_file = ""
+        self.last_action_kind = ""
+
+    def ensure_agent_in_squad(self, agent_id: str) -> None:
+        if not agent_id or agent_id in self.squad:
+            return
+        if len(self.squad) < 6:
+            self.squad.append(agent_id)
+            return
+        busy = {
+            aid
+            for aid, info in self.active_agents.items()
+            if info.get("state") in {"working", "review"}
+        }
+        for i, existing in enumerate(self.squad):
+            if existing not in busy:
+                self.squad[i] = agent_id
+                return
+        self.squad[-1] = agent_id
+
+    def append_log(self, agent: str, message: str, kind: str, source: str, ts: float | None = None) -> None:
+        now = time.time() if ts is None else ts
+        self.logs.insert(
+            0,
+            {
+                "floor_id": self.uid,
+                "agent": agent or "sistema",
+                "message": str(message or "")[:120],
+                "kind": kind or "idle",
+                "source": source or "server",
+                "ts": now,
+            },
+        )
+        if len(self.logs) > MAX_LOGS_PER_FLOOR:
+            del self.logs[MAX_LOGS_PER_FLOOR:]
+
+    def prune_stale_sessions(self, now: float) -> list[dict[str, Any]]:
+        stale_keys = [
+            cid
+            for cid, sess in self.sessions.items()
+            if (now - float(sess.get("ts", 0.0))) > SESSION_TTL_SECONDS
+        ]
+        pruned: list[dict[str, Any]] = []
+        for cid in stale_keys:
+            sess = self.sessions.pop(cid, None)
+            if sess:
+                pruned.append(sess)
+        if pruned:
+            still_used = {s.get("agent") for s in self.sessions.values() if s.get("agent")}
+            for sess in pruned:
+                ag = sess.get("agent")
+                if ag and ag not in still_used:
+                    self.active_agents.pop(ag, None)
+        return pruned
+
+    def resolve_session_agent(self, conv_key: str | None, desired_agent: str) -> str:
+        if conv_key is None:
+            return desired_agent
+        busy_by_others = {
+            s.get("agent")
+            for cid, s in self.sessions.items()
+            if cid != conv_key and s.get("agent")
+        }
+        if desired_agent not in busy_by_others:
+            return desired_agent
+        existing = self.sessions.get(conv_key)
+        if existing and existing.get("agent") and existing["agent"] not in busy_by_others:
+            return str(existing["agent"])
+        for cand in self.squad + ROSTER_FALLBACK_ORDER:
+            if cand not in busy_by_others:
+                return cand
+        return desired_agent
+
+    def active_sessions_list(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "floor_id": self.uid,
+                "conversation_id": s["conversation_id"],
+                "agent": s["agent"],
+                "action_kind": s.get("action_kind", "code"),
+                "message": s.get("message", ""),
+                "file": s.get("file", ""),
+                "ts": s.get("ts", 0.0),
+            }
+            for s in self.sessions.values()
+        ]
+
+    def build_agents_snapshot(self) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for aid in self.squad[:6]:
+            info = self.active_agents.get(aid)
+            out.append(
+                {
+                    "id": aid,
+                    "state": info.get("state", "idle") if info else "idle",
+                    "task": info.get("task", "") if info else "",
+                    "file": info.get("file", "") if info else "",
+                    "action_kind": info.get("action_kind", "") if info else "",
+                    "ts": info.get("ts", 0.0) if info else 0.0,
+                }
+            )
+        return out
+
+    def to_dict(self, *, label: str = "1F", include_chat: bool = True) -> dict[str, Any]:
+        payload: dict[str, Any] = {
+            "uid": self.uid,
+            "kind": self.kind,
+            "label": label,
+            "name": self.name,
+            "title": self.title,
+            "is_subagent": self.is_subagent,
+            "parent_floor_id": self.parent_floor_id,
+            "conversation_id": self.conversation_id,
+            "root": str(self.root) if self.root else "",
+            "project": self.root.name if self.root else self.name,
+            "branch": self.branch,
+            "dirty_files": self.dirty_count,
+            "dirty_list": list(self.dirty_list),
+            "theme": self.theme,
+            "squad": list(self.squad[:6]),
+            "state": self.state,
+            "agents": self.build_agents_snapshot(),
+            "sessions": self.active_sessions_list(),
+            "turn_started_at": self.turn_started_at,
+            "turn_duration_s": self.turn_duration_s,
+            "last_message": self.last_message,
+            "last_agent": self.last_agent,
+            "last_file": self.last_file,
+            "last_action_kind": self.last_action_kind,
+            "logs": list(self.logs[:30]),
+            "chat_count": len(self.chat_history),
+            "updated_at": self.updated_at,
+        }
+        if include_chat:
+            payload["chat_messages"] = list(self.chat_history[-40:])
+            payload["live_thoughts"] = dict(self.live_thoughts)
+        return payload
+
+
 class OfficeHub:
-    """Gerencia clientes SSE conectados, projeto ativo e estado do escritório."""
+    """Gerencia múltiplos andares (conversas/projetos) isolados, clientes SSE e hooks."""
 
     def __init__(
         self,
         root: Path | None,
         data_dir: Path,
         idle_seconds: float = 15.0,
-        auto_follow: bool = True,
+        auto_follow: bool = False,
     ) -> None:
-        self.root = root.resolve() if root else None
         self.data_dir = data_dir
         self.idle_seconds = idle_seconds
         self.auto_follow = auto_follow
         self.started_at = time.time()
         self._lock = threading.Lock()
         self._clients: set[queue.Queue[str]] = set()
-        self.state = "idle"
-        self.last_activity = 0.0
-        self.dirty_count, self.branch, self.dirty_list = inspect_git(self.root)
-        self.root_generation = 0
-        self.active_agents: dict[str, dict[str, Any]] = {}
-        self.sessions: dict[str, dict[str, Any]] = {}
-        self._conv_agents: dict[str, str] = {}
-        self.chat_history: list[dict[str, Any]] = []
-        self.live_thoughts: dict[str, dict[str, Any]] = {}
         self.tailer = TranscriptTailer()
-        self.turn_started_at = 0.0
-        self.turn_duration_s = 0.0
         self.recent_projects: list[str] = self._load_recent_projects()
-        if self.root:
-            self._record_recent_unlocked(self.root)
-        self.last_event: dict[str, Any] = self._build_event(
-            event_type="snapshot",
-            state="idle",
-            message="Escritório conectado" if self.root else "Aguardando atividade do Antigravity",
-            source="server",
-        )
-        self.last_event["dirty_files"] = self.dirty_count
-        self.last_event["dirty_list"] = list(self.dirty_list)
-        self.last_event["project"] = self.project_name()
-        self.last_event["branch"] = self.branch
-        self.last_event["root"] = str(self.root) if self.root else ""
-        self.last_event["turn_started_at"] = 0.0
-        self.last_event["turn_duration_s"] = 0.0
-        self.last_event["active_sessions"] = []
+        self._custom_counter = 0
+
+        # Ordem de visualização: índice 0 = andar mais alto (NF), último = térreo (1F)
+        self.floors: OrderedDict[str, FloorState] = OrderedDict()
+        self.selected_floor_id: str = ""
+
+        resolved = root.resolve() if root else None
+        if resolved and resolved.is_dir():
+            self._record_recent_unlocked(resolved)
+            dirty, branch, dirty_list = inspect_git(resolved)
+            theme = _pick_theme_for_name(resolved.name, 0)
+            init_floor = FloorState(
+                uid=f"proj:{resolved}",
+                kind="proj",
+                name=resolved.name or str(resolved),
+                root=resolved,
+                branch=branch,
+                dirty_count=dirty,
+                dirty_list=dirty_list,
+                theme=theme,
+            )
+            init_floor.last_message = f"Monitorando {init_floor.name}"
+            init_floor.append_log("sistema", f"Andar inicial ligado em {init_floor.name}", "idle", "server")
+        else:
+            init_floor = FloorState(
+                uid="lobby:waiting",
+                kind="proj",
+                name="Shinobi HQ",
+                title="Aguardando Antigravity",
+                theme="konoha",
+            )
+            init_floor.last_message = "Aguardando atividade do Antigravity"
+            init_floor.append_log("sistema", "Aguardando primeira conversa ou projeto", "idle", "server")
+
+        self.floors[init_floor.uid] = init_floor
+        self.selected_floor_id = init_floor.uid
 
     def _recent_file(self) -> Path:
         return self.data_dir / "recent_projects.json"
@@ -673,114 +1031,113 @@ class OfficeHub:
         self.recent_projects = self.recent_projects[:MAX_RECENT_PROJECTS]
         self._save_recent_projects_unlocked()
 
-    def project_name(self) -> str:
-        if not self.root:
-            return "Aguardando projeto"
-        return self.root.name or str(self.root)
+    def _floor_label_unlocked(self, uid: str) -> str:
+        keys = list(self.floors.keys())
+        if uid not in keys:
+            return "1F"
+        idx = keys.index(uid)
+        return f"{len(keys) - idx}F"
 
-    def _active_sessions_unlocked(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "conversation_id": s["conversation_id"],
-                "agent": s["agent"],
-                "action_kind": s.get("action_kind", "code"),
-                "message": s.get("message", ""),
-                "file": s.get("file", ""),
-                "ts": s.get("ts", 0.0),
-            }
-            for s in self.sessions.values()
-        ]
+    def _selected_floor_unlocked(self) -> FloorState:
+        if self.selected_floor_id and self.selected_floor_id in self.floors:
+            return self.floors[self.selected_floor_id]
+        first = next(iter(self.floors.values()))
+        self.selected_floor_id = first.uid
+        return first
 
-    def _prune_stale_sessions_unlocked(self, now: float) -> list[dict[str, Any]]:
-        stale_keys = [
-            cid
-            for cid, sess in self.sessions.items()
-            if (now - float(sess.get("ts", 0.0))) > SESSION_TTL_SECONDS
-        ]
-        pruned: list[dict[str, Any]] = []
-        for cid in stale_keys:
-            sess = self.sessions.pop(cid, None)
-            if sess:
-                pruned.append(sess)
-        if pruned:
-            still_used = {s.get("agent") for s in self.sessions.values() if s.get("agent")}
-            for sess in pruned:
-                ag = sess.get("agent")
-                if ag and ag not in still_used:
-                    self.active_agents.pop(ag, None)
-        return pruned
+    def _evict_excess_floors_unlocked(self) -> list[str]:
+        removed: list[str] = []
+        while len(self.floors) > MAX_FLOORS:
+            candidates = [
+                f
+                for f in self.floors.values()
+                if f.uid != self.selected_floor_id
+            ]
+            if not candidates:
+                break
+            candidates.sort(
+                key=lambda f: (
+                    0 if f.state == "idle" else 1,
+                    0 if f.is_subagent else 1,
+                    f.updated_at,
+                )
+            )
+            victim = candidates[0]
+            self.floors.pop(victim.uid, None)
+            self.tailer.remove_floor(victim.uid)
+            removed.append(victim.uid)
+        return removed
 
-    def _resolve_session_agent_unlocked(self, conv_key: str | None, desired_agent: str) -> str:
-        if conv_key is None:
-            return desired_agent
-        busy_by_others = {
-            s.get("agent")
-            for cid, s in self.sessions.items()
-            if cid != conv_key and s.get("agent")
-        }
-        if desired_agent not in busy_by_others:
-            return desired_agent
-        existing = self.sessions.get(conv_key)
-        if existing and existing.get("agent") and existing["agent"] not in busy_by_others:
-            return str(existing["agent"])
-        for cand in ROSTER_FALLBACK_ORDER:
-            if cand not in busy_by_others:
-                return cand
-        return desired_agent
+    def _insert_floor_on_top_unlocked(self, floor: FloorState) -> None:
+        items = [(floor.uid, floor)] + [(k, v) for k, v in self.floors.items() if k != floor.uid]
+        self.floors = OrderedDict(items)
 
-    def _build_event(
-        self,
-        *,
-        event_type: str,
-        state: str,
-        message: str,
-        source: str,
-        agent: str = "",
-        file_rel: str = "",
-        conversation_id: str = "",
-        action_kind: str = "",
-    ) -> dict[str, Any]:
-        return {
-            "type": event_type,
-            "state": state,
-            "agent": agent,
-            "file": file_rel,
-            "message": message[:80],
-            "source": source,
-            "conversation_id": conversation_id,
-            "action_kind": action_kind,
-            "timestamp": time.time(),
-        }
+    def _rekey_floor_unlocked(self, old_uid: str, new_uid: str) -> FloorState:
+        items: list[tuple[str, FloorState]] = []
+        target: FloorState | None = None
+        for k, v in self.floors.items():
+            if k == old_uid:
+                v.uid = new_uid
+                target = v
+                items.append((new_uid, v))
+            else:
+                items.append((k, v))
+        self.floors = OrderedDict(items)
+        if self.selected_floor_id == old_uid:
+            self.selected_floor_id = new_uid
+        assert target is not None
+        for l in target.logs:
+            l["floor_id"] = new_uid
+        return target
+
+    def _serialize_floors_unlocked(self, *, include_chat: bool = True) -> list[dict[str, Any]]:
+        total = len(self.floors)
+        out: list[dict[str, Any]] = []
+        for idx, floor in enumerate(self.floors.values()):
+            lbl = f"{total - idx}F"
+            out.append(floor.to_dict(label=lbl, include_chat=include_chat))
+        return out
+
+    def _all_active_sessions_unlocked(self) -> list[dict[str, Any]]:
+        all_sess: list[dict[str, Any]] = []
+        for floor in self.floors.values():
+            all_sess.extend(floor.active_sessions_list())
+        return all_sess
 
     def snapshot_payload(self) -> dict[str, Any]:
+        now = time.time()
         with self._lock:
-            self._prune_stale_sessions_unlocked(time.time())
+            for floor in self.floors.values():
+                floor.prune_stale_sessions(now)
+            sel = self._selected_floor_unlocked()
+            floors_list = self._serialize_floors_unlocked(include_chat=True)
+            overall_working = any(f.state == "working" for f in self.floors.values())
+            overall_review = any(f.state == "review" for f in self.floors.values())
+            global_state = "working" if overall_working else ("review" if overall_review else sel.state)
             return {
                 "type": "snapshot",
-                "state": self.state,
-                "agent": self.last_event.get("agent", ""),
-                "file": self.last_event.get("file", ""),
-                "message": self.last_event.get("message", "Escritório conectado"),
-                "action_kind": self.last_event.get("action_kind", ""),
-                "conversation_id": self.last_event.get("conversation_id", ""),
-                "source": "server",
-                "dirty_files": self.dirty_count,
-                "dirty_list": list(self.dirty_list),
-                "project": self.project_name(),
-                "branch": self.branch,
-                "root": str(self.root) if self.root else "",
+                "selected_floor_id": sel.uid,
                 "auto_follow": self.auto_follow,
+                "floors": floors_list,
                 "recent_projects": list(self.recent_projects),
-                "turn_started_at": self.turn_started_at,
-                "turn_duration_s": self.turn_duration_s,
-                "active_sessions": self._active_sessions_unlocked(),
-                "chat_messages": list(self.chat_history[-40:]),
-                "live_thoughts": dict(self.live_thoughts),
-                "timestamp": time.time(),
+                # Campos agregados / compat do andar focado
+                "state": global_state,
+                "floor_state": sel.state,
+                "project": sel.root.name if sel.root else sel.name,
+                "branch": sel.branch,
+                "root": str(sel.root) if sel.root else "",
+                "dirty_files": sel.dirty_count,
+                "dirty_list": list(sel.dirty_list),
+                "turn_started_at": sel.turn_started_at,
+                "turn_duration_s": sel.turn_duration_s,
+                "active_sessions": self._all_active_sessions_unlocked(),
+                "chat_messages": list(sel.chat_history[-40:]),
+                "live_thoughts": dict(sel.live_thoughts),
+                "timestamp": now,
             }
 
     def subscribe(self) -> queue.Queue[str]:
-        q: queue.Queue[str] = queue.Queue(maxsize=64)
+        q: queue.Queue[str] = queue.Queue(maxsize=96)
         with self._lock:
             self._clients.add(q)
         snap = self.snapshot_payload()
@@ -802,283 +1159,708 @@ class OfficeHub:
                 except queue.Empty:
                     pass
 
-    def _broadcast_unlocked(self, event: dict[str, Any], now: float | None = None) -> tuple[str, list[queue.Queue[str]]]:
-        now = time.time() if now is None else now
-        event.setdefault("timestamp", now)
-        ev_type = str(event.get("type") or "").lower()
-        state = str(event.get("state") or ev_type or "idle").lower()
-
-        is_meta_sync = ev_type in {"git_sync", "project_change"}
-        if not is_meta_sync:
-            if ev_type == "session_done":
-                self.state = "working"
-                self.last_activity = now
-            elif state in {"working", "file_change", "file_changed"}:
-                prev_state = self.state
-                self.state = "working"
-                self.last_activity = now
-                if prev_state != "working" or self.turn_started_at <= 0.0:
-                    self.turn_started_at = now
-                    self.turn_duration_s = 0.0
-                ag = event.get("agent")
-                if ag:
-                    self.active_agents[ag] = {"task": event.get("message", ""), "ts": now}
-            elif state == "review":
-                if self.turn_started_at > 0.0:
-                    self.turn_duration_s = round(max(0.0, now - self.turn_started_at), 2)
-                    self.turn_started_at = 0.0
-                self.state = "review"
-                self.sessions.clear()
-                if event.get("source") == "mcp":
-                    self.last_activity = now
-            elif state == "idle":
-                if self.turn_started_at > 0.0:
-                    self.turn_duration_s = round(max(0.0, now - self.turn_started_at), 2)
-                    self.turn_started_at = 0.0
-                self.state = "idle"
-                self.active_agents.clear()
-                self.sessions.clear()
-                if event.get("source") == "mcp":
-                    self.last_activity = now
-
-        event.setdefault("dirty_files", self.dirty_count)
-        event.setdefault("dirty_list", list(self.dirty_list))
-        event.setdefault("project", self.project_name())
-        event.setdefault("branch", self.branch)
-        event.setdefault("root", str(self.root) if self.root else "")
-        event.setdefault("turn_started_at", self.turn_started_at)
-        event.setdefault("turn_duration_s", self.turn_duration_s)
-        event.setdefault("active_sessions", self._active_sessions_unlocked())
-        if not is_meta_sync:
-            self.last_event = event
-        payload = json.dumps(event, ensure_ascii=False)
-        clients = list(self._clients)
-        return payload, clients
-
-    def broadcast(self, event: dict[str, Any]) -> None:
+    def _broadcast_snapshot_unlocked(self, reason: str = "floors_snapshot") -> tuple[str, list[queue.Queue[str]]]:
         now = time.time()
-        with self._lock:
-            payload, clients = self._broadcast_unlocked(event, now=now)
-        self._push_to_clients(clients, payload)
+        sel = self._selected_floor_unlocked()
+        payload = json.dumps(
+            {
+                "type": reason,
+                "selected_floor_id": sel.uid,
+                "auto_follow": self.auto_follow,
+                "floors": self._serialize_floors_unlocked(include_chat=True),
+                "recent_projects": list(self.recent_projects),
+                "active_sessions": self._all_active_sessions_unlocked(),
+                "timestamp": now,
+            },
+            ensure_ascii=False,
+        )
+        return payload, list(self._clients)
 
-    def set_root(self, new_root: Path, *, source: str = "server", announce: bool = True) -> bool:
-        try:
-            resolved = new_root.resolve()
-        except OSError:
-            return False
-        if not resolved.is_dir():
-            return False
+    def _broadcast_floor_event_unlocked(
+        self,
+        floor: FloorState,
+        *,
+        event_type: str,
+        agent: str = "",
+        file_rel: str = "",
+        message: str = "",
+        source: str = "server",
+        conversation_id: str = "",
+        action_kind: str = "",
+        notify_sound: bool = False,
+        now: float | None = None,
+    ) -> tuple[str, list[queue.Queue[str]]]:
+        now = time.time() if now is None else now
+        lbl = self._floor_label_unlocked(floor.uid)
+        sel = self._selected_floor_unlocked()
+        overall_working = any(f.state == "working" for f in self.floors.values())
+        overall_review = any(f.state == "review" for f in self.floors.values())
+        global_state = "working" if overall_working else ("review" if overall_review else floor.state)
+        payload = json.dumps(
+            {
+                "type": event_type,
+                "floor_id": floor.uid,
+                "selected_floor_id": sel.uid,
+                "auto_follow": self.auto_follow,
+                "state": global_state,
+                "floor_state": floor.state,
+                "agent": agent,
+                "file": file_rel,
+                "message": (message or floor.last_message)[:80],
+                "source": source,
+                "conversation_id": conversation_id or floor.conversation_id,
+                "action_kind": action_kind,
+                "notify_sound": notify_sound,
+                "floor": floor.to_dict(label=lbl, include_chat=False),
+                "recent_projects": list(self.recent_projects),
+                "active_sessions": self._all_active_sessions_unlocked(),
+                "dirty_files": sel.dirty_count,
+                "dirty_list": list(sel.dirty_list),
+                "project": sel.root.name if sel.root else sel.name,
+                "branch": sel.branch,
+                "root": str(sel.root) if sel.root else "",
+                "turn_started_at": sel.turn_started_at,
+                "turn_duration_s": sel.turn_duration_s,
+                "timestamp": now,
+            },
+            ensure_ascii=False,
+        )
+        return payload, list(self._clients)
 
-        with self._lock:
-            changed = self.root != resolved
-            self.root = resolved
-            self._record_recent_unlocked(resolved)
-            if changed:
-                self.root_generation += 1
-        if not changed:
-            return False
+    def _resolve_floor_for_event_unlocked(
+        self,
+        *,
+        explicit_floor_id: str,
+        raw_conv: str,
+        detected_root: Path | None,
+        floor_title: str = "",
+        floor_theme: str = "",
+    ) -> tuple[FloorState, bool]:
+        """Resolve ou cria o andar exato sem misturar conversas ou projetos diferentes.
 
-        dirty, branch, dirty_list = inspect_git(resolved)
-        with self._lock:
-            self.dirty_count = dirty
-            self.branch = branch
-            self.dirty_list = dirty_list
+        Retorna (floor, structure_changed).
+        """
+        if explicit_floor_id and explicit_floor_id in self.floors:
+            fl = self.floors[explicit_floor_id]
+            if detected_root and fl.root is None:
+                dirty, branch, dirty_list = inspect_git(detected_root)
+                fl.root = detected_root
+                fl.branch = branch
+                fl.dirty_count = dirty
+                fl.dirty_list = dirty_list
+                self._record_recent_unlocked(detected_root)
+            return fl, False
 
-        if announce:
-            self.broadcast(
-                self._build_event(
-                    event_type="project_change",
-                    state=self.state,
-                    agent="kakashi",
-                    message=f"Projeto ativo: {resolved.name}",
-                    source=source,
-                )
+        if raw_conv:
+            conv_uid = f"conv:{raw_conv}"
+            if conv_uid in self.floors:
+                fl = self.floors[conv_uid]
+                if detected_root and fl.root is None:
+                    dirty, branch, dirty_list = inspect_git(detected_root)
+                    fl.root = detected_root
+                    fl.name = detected_root.name or fl.name
+                    fl.branch = branch
+                    fl.dirty_count = dirty
+                    fl.dirty_list = dirty_list
+                    self._record_recent_unlocked(detected_root)
+                return fl, False
+
+            # Promove andar placeholder vazio de inicialização ("lobby:waiting" ou "proj:<same_root>")
+            reusable: FloorState | None = None
+            if "lobby:waiting" in self.floors and not self.floors["lobby:waiting"].chat_history:
+                reusable = self.floors["lobby:waiting"]
+            elif detected_root:
+                proj_uid = f"proj:{detected_root}"
+                cand = self.floors.get(proj_uid)
+                if cand and not cand.chat_history and not cand.custom_title:
+                    reusable = cand
+
+            if reusable is not None:
+                old_uid = reusable.uid
+                reusable.kind = "conv"
+                reusable.conversation_id = raw_conv
+                if detected_root:
+                    reusable.root = detected_root
+                    reusable.name = detected_root.name or reusable.name
+                    dirty, branch, dirty_list = inspect_git(detected_root)
+                    reusable.branch = branch
+                    reusable.dirty_count = dirty
+                    reusable.dirty_list = dirty_list
+                    if not floor_theme:
+                        reusable.theme = _pick_theme_for_name(reusable.name, len(self.floors))
+                    self._record_recent_unlocked(detected_root)
+                if floor_title:
+                    reusable.title = floor_title
+                reusable.updated_at = time.time()
+                promoted = self._rekey_floor_unlocked(old_uid, conv_uid)
+                self.tailer.rebind_floor(old_uid, conv_uid)
+                return promoted, True
+
+            # Cria um novo andar para esta conversa no topo do edifício
+            dirty, branch, dirty_list = inspect_git(detected_root) if detected_root else (0, "", [])
+            name = (detected_root.name if detected_root else "") or f"Conversa {raw_conv[:6]}"
+            theme = floor_theme if floor_theme in FLOOR_THEMES else _pick_theme_for_name(name, len(self.floors))
+            if detected_root:
+                self._record_recent_unlocked(detected_root)
+            nf = FloorState(
+                uid=conv_uid,
+                kind="conv",
+                name=name,
+                title=floor_title,
+                root=detected_root,
+                branch=branch,
+                dirty_count=dirty,
+                dirty_list=dirty_list,
+                theme=theme,
+                conversation_id=raw_conv,
             )
-        return True
+            self._insert_floor_on_top_unlocked(nf)
+            self._evict_excess_floors_unlocked()
+            return nf, True
+
+        # Sem conversation_id (ex.: watcher de disco ou MCP sem conv) -> busca andar do mesmo root
+        if detected_root:
+            self._record_recent_unlocked(detected_root)
+            sel = self._selected_floor_unlocked()
+            if sel.root and sel.root == detected_root:
+                return sel, False
+            matching = [
+                f
+                for f in self.floors.values()
+                if f.root and f.root == detected_root and not f.is_subagent
+            ]
+            if matching:
+                matching.sort(key=lambda f: f.updated_at, reverse=True)
+                return matching[0], False
+
+            proj_uid = f"proj:{detected_root}"
+            if proj_uid in self.floors:
+                return self.floors[proj_uid], False
+
+            # Promove lobby:waiting se ainda existir
+            if "lobby:waiting" in self.floors and not self.floors["lobby:waiting"].chat_history:
+                lobby = self.floors["lobby:waiting"]
+                dirty, branch, dirty_list = inspect_git(detected_root)
+                lobby.root = detected_root
+                lobby.name = detected_root.name or str(detected_root)
+                lobby.title = ""
+                lobby.branch = branch
+                lobby.dirty_count = dirty
+                lobby.dirty_list = dirty_list
+                lobby.theme = _pick_theme_for_name(lobby.name, 0)
+                promoted = self._rekey_floor_unlocked("lobby:waiting", proj_uid)
+                return promoted, True
+
+            dirty, branch, dirty_list = inspect_git(detected_root)
+            nf = FloorState(
+                uid=proj_uid,
+                kind="proj",
+                name=detected_root.name or str(detected_root),
+                root=detected_root,
+                branch=branch,
+                dirty_count=dirty,
+                dirty_list=dirty_list,
+                theme=_pick_theme_for_name(detected_root.name, len(self.floors)),
+            )
+            self._insert_floor_on_top_unlocked(nf)
+            self._evict_excess_floors_unlocked()
+            return nf, True
+
+        return self._selected_floor_unlocked(), False
 
     def _emit_chat_items(self, items: list[dict[str, Any]], is_initial: bool = False) -> None:
         if not items:
             return
-        chat_items: list[dict[str, Any]] = []
-        latest_thought: dict[str, Any] | None = None
+
+        by_floor_msgs: dict[str, list[dict[str, Any]]] = {}
+        by_floor_thoughts: dict[str, dict[str, Any]] = {}
+        meta_changed_floors: set[str] = set()
 
         with self._lock:
             for item in items:
-                cid = item.get("conversation_id") or ""
-                if item.get("role") == "assistant" and cid and cid in self._conv_agents:
-                    item["agent"] = self._conv_agents[cid]
-                if item.get("kind") == "thought":
-                    self.live_thoughts[cid or "main"] = item
-                    latest_thought = item
+                fid = str(item.get("floor_id") or "")
+                cid = str(item.get("conversation_id") or "")
+                floor = self.floors.get(fid)
+                if floor is None and cid:
+                    floor = self.floors.get(f"conv:{cid}")
+                if floor is None:
+                    floor = self._selected_floor_unlocked()
+                fid = floor.uid
+
+                kind = item.get("kind")
+                if kind == "floor_meta":
+                    if item.get("is_subagent"):
+                        floor.is_subagent = True
+                        p_cid = str(item.get("parent_conv_id") or "").strip()
+                        if p_cid:
+                            floor.parent_floor_id = f"conv:{p_cid}"
+                        hint = str(item.get("title_hint") or "").strip()
+                        if hint and not floor.custom_title and not floor.title:
+                            floor.title = hint
+                        meta_changed_floors.add(fid)
+                    elif item.get("is_subagent") is False:
+                        floor.is_subagent = False
+                        floor.parent_floor_id = ""
+                        hint = str(item.get("title_hint") or "").strip()
+                        if hint and not floor.custom_title:
+                            floor.title = hint
+                        meta_changed_floors.add(fid)
+                    continue
+
+                if item.get("role") == "user":
+                    hint = str(item.get("title_hint") or "").strip()
+                    if hint and not floor.custom_title and not floor.title:
+                        floor.title = hint
+                        meta_changed_floors.add(fid)
+                    if floor.is_subagent and item.get("is_subagent") is False:
+                        floor.is_subagent = False
+                        meta_changed_floors.add(fid)
+
+                if item.get("role") == "assistant" and cid and cid in floor._conv_agents:
+                    item["agent"] = floor._conv_agents[cid]
+
+                if kind == "thought":
+                    floor.live_thoughts[cid or "main"] = item
+                    by_floor_thoughts[fid] = item
                 else:
                     if item.get("role") == "assistant":
-                        self.live_thoughts.pop(cid or "main", None)
-                    self.chat_history.append(item)
-                    chat_items.append(item)
-            if len(self.chat_history) > MAX_CHAT_HISTORY:
-                del self.chat_history[0 : len(self.chat_history) - MAX_CHAT_HISTORY]
-            recent_snapshot = list(self.chat_history[-40:])
-            live_thoughts_copy = dict(self.live_thoughts)
+                        floor.live_thoughts.pop(cid or "main", None)
+                    floor.chat_history.append(item)
+                    if len(floor.chat_history) > MAX_CHAT_HISTORY:
+                        del floor.chat_history[0 : len(floor.chat_history) - MAX_CHAT_HISTORY]
+                    by_floor_msgs.setdefault(fid, []).append(item)
+
             clients = list(self._clients)
+            snap_payloads: list[str] = []
 
-        if is_initial or len(chat_items) > 3:
-            self._push_to_clients(
-                clients,
-                json.dumps(
-                    {
-                        "type": "chat_sync",
-                        "chat_messages": recent_snapshot,
-                        "live_thoughts": live_thoughts_copy,
-                        "timestamp": time.time(),
-                    },
-                    ensure_ascii=False,
-                ),
-            )
-            return
+            for fid in set(by_floor_msgs) | set(by_floor_thoughts) | meta_changed_floors:
+                fl = self.floors[fid]
+                lbl = self._floor_label_unlocked(fid)
+                msgs = by_floor_msgs.get(fid, [])
+                if fid in meta_changed_floors:
+                    snap_payloads.append(
+                        json.dumps(
+                            {
+                                "type": "floor_sync",
+                                "floor_id": fid,
+                                "selected_floor_id": self.selected_floor_id,
+                                "auto_follow": self.auto_follow,
+                                "floor": fl.to_dict(label=lbl, include_chat=False),
+                                "timestamp": time.time(),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                if is_initial or len(msgs) > 3:
+                    snap_payloads.append(
+                        json.dumps(
+                            {
+                                "type": "chat_sync",
+                                "floor_id": fid,
+                                "chat_messages": list(fl.chat_history[-40:]),
+                                "live_thoughts": dict(fl.live_thoughts),
+                                "title": fl.title,
+                                "is_subagent": fl.is_subagent,
+                                "timestamp": time.time(),
+                            },
+                            ensure_ascii=False,
+                        )
+                    )
+                else:
+                    for item in msgs:
+                        snap_payloads.append(
+                            json.dumps(
+                                {
+                                    "type": "chat_message",
+                                    "floor_id": fid,
+                                    "item": item,
+                                    "live_thoughts": dict(fl.live_thoughts),
+                                    "title": fl.title,
+                                    "is_subagent": fl.is_subagent,
+                                    "timestamp": time.time(),
+                                },
+                                ensure_ascii=False,
+                            )
+                        )
+                    if fid in by_floor_thoughts and not msgs:
+                        snap_payloads.append(
+                            json.dumps(
+                                {
+                                    "type": "chat_thought",
+                                    "floor_id": fid,
+                                    "item": by_floor_thoughts[fid],
+                                    "live_thoughts": dict(fl.live_thoughts),
+                                    "timestamp": time.time(),
+                                },
+                                ensure_ascii=False,
+                            )
+                        )
 
-        for item in chat_items:
-            self._push_to_clients(
-                clients,
-                json.dumps(
-                    {
-                        "type": "chat_message",
-                        "item": item,
-                        "live_thoughts": live_thoughts_copy,
-                        "timestamp": time.time(),
-                    },
-                    ensure_ascii=False,
-                ),
-            )
-        if latest_thought and not chat_items:
-            self._push_to_clients(
-                clients,
-                json.dumps(
-                    {
-                        "type": "chat_thought",
-                        "item": latest_thought,
-                        "live_thoughts": live_thoughts_copy,
-                        "timestamp": time.time(),
-                    },
-                    ensure_ascii=False,
-                ),
-            )
+        for payload in snap_payloads:
+            self._push_to_clients(clients, payload)
 
-    def clear_chat(self) -> None:
+    def clear_chat(self, floor_id: str | None = None) -> str:
         with self._lock:
-            self.chat_history.clear()
-            self.live_thoughts.clear()
+            fl = self.floors.get(floor_id) if floor_id else None
+            if fl is None:
+                fl = self._selected_floor_unlocked()
+            fl.chat_history.clear()
+            fl.live_thoughts.clear()
+            fid = fl.uid
             clients = list(self._clients)
-        self.tailer.reset_seen()
+        self.tailer.reset_seen(fid)
         self._push_to_clients(
             clients,
             json.dumps(
-                {"type": "chat_sync", "chat_messages": [], "live_thoughts": {}, "timestamp": time.time()},
+                {"type": "chat_sync", "floor_id": fid, "chat_messages": [], "live_thoughts": {}, "timestamp": time.time()},
                 ensure_ascii=False,
             ),
         )
+        return fid
+
+    def select_floor(self, floor_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            if floor_id not in self.floors:
+                return None
+            self.selected_floor_id = floor_id
+            fl = self.floors[floor_id]
+            lbl = self._floor_label_unlocked(floor_id)
+            payload = json.dumps(
+                {
+                    "type": "floor_selected",
+                    "selected_floor_id": floor_id,
+                    "auto_follow": self.auto_follow,
+                    "floor": fl.to_dict(label=lbl, include_chat=True),
+                    "timestamp": time.time(),
+                },
+                ensure_ascii=False,
+            )
+            clients = list(self._clients)
+            res = {"ok": True, "selected_floor_id": floor_id, "floor": fl.to_dict(label=lbl, include_chat=True)}
+        self._push_to_clients(clients, payload)
+        return res
+
+    def create_floor(
+        self,
+        *,
+        name: str,
+        root_path: str = "",
+        branch: str = "",
+        theme: str = "konoha",
+        squad: list[str] | None = None,
+        select: bool = True,
+    ) -> dict[str, Any]:
+        resolved: Path | None = None
+        if root_path:
+            cand = Path(root_path)
+            if cand.is_dir():
+                resolved = cand.resolve()
+
+        with self._lock:
+            self._custom_counter += 1
+            dirty, det_branch, dirty_list = inspect_git(resolved) if resolved else (0, "", [])
+            if resolved:
+                self._record_recent_unlocked(resolved)
+            uid = f"custom:{self._custom_counter}:{int(time.time())}"
+            chosen_theme = theme if theme in FLOOR_THEMES else _pick_theme_for_name(name, len(self.floors))
+            clean_squad = [s for s in (squad or []) if normalize_agent_id(s)]
+            norm_squad = [normalize_agent_id(s) or "naruto" for s in clean_squad][:6]
+            nf = FloorState(
+                uid=uid,
+                kind="custom",
+                name=name[:28] or (resolved.name if resolved else f"Andar {len(self.floors) + 1}"),
+                title=name[:40],
+                custom_title=True,
+                root=resolved,
+                branch=branch or det_branch or "main",
+                dirty_count=dirty,
+                dirty_list=dirty_list,
+                theme=chosen_theme,
+                squad=norm_squad or None,
+            )
+            nf.append_log("sistema", f"Andar {nf.name} criado", "idle", "ui")
+            self._insert_floor_on_top_unlocked(nf)
+            self._evict_excess_floors_unlocked()
+            if select:
+                self.selected_floor_id = nf.uid
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            lbl = self._floor_label_unlocked(nf.uid)
+            created_dict = nf.to_dict(label=lbl, include_chat=True)
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "floor": created_dict, "selected_floor_id": self.selected_floor_id}
+
+    def update_floor(
+        self,
+        floor_id: str,
+        *,
+        title: str | None = None,
+        name: str | None = None,
+        theme: str | None = None,
+        squad: list[str] | None = None,
+        root_path: str | None = None,
+    ) -> dict[str, Any] | None:
+        resolved: Path | None = None
+        if root_path is not None and root_path.strip():
+            cand = Path(root_path.strip())
+            if not cand.is_dir():
+                return {"error": f"Diretório inválido: {root_path}"}
+            resolved = cand.resolve()
+
+        with self._lock:
+            fl = self.floors.get(floor_id) if floor_id else self._selected_floor_unlocked()
+            if not fl:
+                return None
+            if name is not None and name.strip():
+                fl.name = name.strip()[:28]
+            if title is not None:
+                fl.title = title.strip()[:42]
+                fl.custom_title = bool(fl.title)
+            if theme and theme in FLOOR_THEMES:
+                fl.theme = theme
+            if isinstance(squad, list):
+                valid_sq: list[str] = []
+                for ref in squad:
+                    aid = normalize_agent_id(ref)
+                    if aid and aid not in valid_sq:
+                        valid_sq.append(aid)
+                if valid_sq:
+                    fl.squad = valid_sq[:6]
+            if resolved is not None:
+                dirty, branch, dirty_list = inspect_git(resolved)
+                fl.root = resolved
+                if name is None and fl.kind != "custom":
+                    fl.name = resolved.name or fl.name
+                fl.branch = branch
+                fl.dirty_count = dirty
+                fl.dirty_list = dirty_list
+                self._record_recent_unlocked(resolved)
+            fl.updated_at = time.time()
+            lbl = self._floor_label_unlocked(fl.uid)
+            payload, clients = self._broadcast_floor_event_unlocked(
+                fl,
+                event_type="floor_sync",
+                message=f"Andar {lbl} atualizado",
+                source="ui",
+            )
+            fl_dict = fl.to_dict(label=lbl, include_chat=False)
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "floor": fl_dict}
+
+    def remove_floor(self, floor_id: str) -> dict[str, Any]:
+        with self._lock:
+            if floor_id not in self.floors:
+                return {"ok": False, "error": "Andar não encontrado"}
+            if len(self.floors) <= 1:
+                return {"ok": False, "error": "Mantenha pelo menos 1 andar ativo"}
+            self.floors.pop(floor_id, None)
+            self.tailer.remove_floor(floor_id)
+            if self.selected_floor_id == floor_id or self.selected_floor_id not in self.floors:
+                self.selected_floor_id = next(iter(self.floors.keys()))
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            sel_id = self.selected_floor_id
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "selected_floor_id": sel_id}
+
+    def link_project(self, new_root: Path, *, floor_id: str | None = None, source: str = "ui") -> dict[str, Any] | None:
+        try:
+            resolved = new_root.resolve()
+        except OSError:
+            return None
+        if not resolved.is_dir():
+            return None
+
+        dirty, branch, dirty_list = inspect_git(resolved)
+        with self._lock:
+            self._record_recent_unlocked(resolved)
+            fl = self.floors.get(floor_id) if floor_id else None
+            if fl is None:
+                # Reaproveita andar existente desse repo ou cria novo andar se atual pertence a outro repo com chat
+                matching = [f for f in self.floors.values() if f.root == resolved and not f.is_subagent]
+                if matching:
+                    fl = matching[0]
+                else:
+                    sel = self._selected_floor_unlocked()
+                    if sel.root is None or not sel.chat_history:
+                        fl = sel
+                        if fl.uid == "lobby:waiting":
+                            fl = self._rekey_floor_unlocked("lobby:waiting", f"proj:{resolved}")
+                    else:
+                        fl = FloorState(
+                            uid=f"proj:{resolved}",
+                            kind="proj",
+                            name=resolved.name or str(resolved),
+                            root=resolved,
+                            branch=branch,
+                            dirty_count=dirty,
+                            dirty_list=dirty_list,
+                            theme=_pick_theme_for_name(resolved.name, len(self.floors)),
+                        )
+                        self._insert_floor_on_top_unlocked(fl)
+                        self._evict_excess_floors_unlocked()
+            fl.root = resolved
+            fl.name = resolved.name or str(resolved)
+            fl.branch = branch
+            fl.dirty_count = dirty
+            fl.dirty_list = dirty_list
+            fl.updated_at = time.time()
+            fl.append_log("sistema", f"Projeto vinculado: {fl.name}", fl.state, source)
+            self.selected_floor_id = fl.uid
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "selected_floor_id": fl.uid, "root": str(resolved)}
 
     def handle_incoming_event(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Processa eventos recebidos via POST /event ou UDP :4322."""
+        """Processa eventos recebidos via POST /event ou UDP :4322 roteando para o andar isolado correto."""
         source = str(data.get("source") or "mcp").lower()
         cwd = data.get("cwd")
         workspaces = data.get("workspacePaths")
         if not isinstance(workspaces, list):
             ws = data.get("workspace")
             workspaces = [ws] if isinstance(ws, str) and ws else None
+        detected_root = resolve_project_root(cwd, workspaces) if (cwd or workspaces) else None
 
-        if (self.auto_follow or self.root is None) and (cwd or workspaces):
-            detected = resolve_project_root(cwd, workspaces)
-            if detected:
-                self.set_root(detected, source=source, announce=(self.root is None or detected != self.root))
-
+        explicit_floor = str(data.get("floor_id") or data.get("floor") or "").strip()
         raw_conv = str(data.get("conversation_id") or data.get("conversationId") or "").strip()
-        conv_key: str | None = raw_conv if raw_conv else ("" if source == "hook" else None)
         transcript_path = str(data.get("transcript_path") or data.get("transcriptPath") or "").strip()
-
         ev_type = str(data.get("type") or "").lower()
-        if ev_type == "session_start":
-            if transcript_path:
-                items, is_init = self.tailer.register_and_poll(
-                    transcript_path, raw_conv, self._conv_agents.get(raw_conv, "kakashi")
-                )
-                self._emit_chat_items(items, is_initial=is_init)
-            snap = self.snapshot_payload()
-            with self._lock:
-                clients = list(self._clients)
-            self._push_to_clients(clients, json.dumps(snap, ensure_ascii=False))
-            return {"ok": True, "state": self.state}
+        floor_title = str(data.get("title") or "").strip()[:42]
+        floor_theme = str(data.get("theme") or "").strip().lower()
 
-        if ev_type == "turn_done":
-            dirty, branch, dirty_list = inspect_git(self.root)
-            now = time.time()
-            payload: str | None = None
-            clients: list[queue.Queue[str]] = []
-            with self._lock:
-                self.dirty_count = dirty
-                self.branch = branch
-                self.dirty_list = dirty_list
-                prev_state = self.state
-                self._prune_stale_sessions_unlocked(now)
-                removed = self.sessions.pop(raw_conv, None)
+        now = time.time()
+
+        with self._lock:
+            floor, struct_changed = self._resolve_floor_for_event_unlocked(
+                explicit_floor_id=explicit_floor,
+                raw_conv=raw_conv,
+                detected_root=detected_root,
+                floor_title=floor_title,
+                floor_theme=floor_theme,
+            )
+            fid = floor.uid
+            conv_key: str | None = raw_conv if raw_conv else ("" if source == "hook" else None)
+
+            if self.auto_follow and source in {"hook", "mcp"} and not floor.is_subagent and ev_type != "turn_done":
+                self.selected_floor_id = fid
+
+            if ev_type == "session_start":
+                floor.updated_at = now
+                snap_p, clients = self._broadcast_snapshot_unlocked("floors_snapshot") if struct_changed else (
+                    None,
+                    list(self._clients),
+                )
+                cur_state = floor.state
+            elif ev_type == "turn_done":
+                dirty, branch, dirty_list = inspect_git(floor.root)
+                floor.dirty_count = dirty
+                floor.branch = branch
+                floor.dirty_list = dirty_list
+                floor.updated_at = now
+                prev_state = floor.state
+                floor.prune_stale_sessions(now)
+                removed = floor.sessions.pop(raw_conv, None)
                 removed_agent = str(removed.get("agent") or "") if removed else ""
                 if removed_agent:
-                    still_used = {s.get("agent") for s in self.sessions.values() if s.get("agent")}
+                    still_used = {s.get("agent") for s in floor.sessions.values() if s.get("agent")}
                     if removed_agent not in still_used:
-                        self.active_agents.pop(removed_agent, None)
-                remaining = len(self.sessions)
+                        floor.active_agents.pop(removed_agent, None)
+                remaining = len(floor.sessions)
                 if remaining > 0:
-                    payload, clients = self._broadcast_unlocked(
-                        self._build_event(
-                            event_type="session_done",
-                            state="working",
-                            agent=removed_agent,
-                            message=f"{removed_agent or 'Sessão'} concluiu etapa",
-                            source=source,
-                            conversation_id=raw_conv,
-                            action_kind="code",
-                        ),
+                    floor.state = "working"
+                    floor.last_activity = now
+                    msg = f"{removed_agent or 'Sessão'} concluiu etapa"
+                    floor.last_message = msg
+                    floor.append_log(removed_agent, msg, "working", source, now)
+                    payload, clients = self._broadcast_floor_event_unlocked(
+                        floor,
+                        event_type="session_done",
+                        agent=removed_agent,
+                        message=msg,
+                        source=source,
+                        conversation_id=raw_conv,
+                        action_kind="code",
                         now=now,
                     )
                 elif dirty > 0:
-                    payload, clients = self._broadcast_unlocked(
-                        self._build_event(
-                            event_type="review",
-                            state="review",
-                            agent="sasuke",
-                            message=f"{dirty} arquivo(s) para revisar",
-                            source=source,
-                            conversation_id=raw_conv,
-                        ),
+                    if floor.turn_started_at > 0.0:
+                        floor.turn_duration_s = round(max(0.0, now - floor.turn_started_at), 2)
+                        floor.turn_started_at = 0.0
+                    floor.state = "review"
+                    floor.sessions.clear()
+                    msg = f"{dirty} arquivo(s) para revisar"
+                    floor.last_message = msg
+                    floor.last_agent = "sasuke"
+                    floor.ensure_agent_in_squad("sasuke")
+                    floor.active_agents = {
+                        "sasuke": {"agent": "sasuke", "state": "review", "task": msg, "file": "", "action_kind": "", "ts": now}
+                    }
+                    floor.append_log("sasuke", msg, "review", source, now)
+                    payload, clients = self._broadcast_floor_event_unlocked(
+                        floor,
+                        event_type="review",
+                        agent="sasuke",
+                        message=msg,
+                        source=source,
+                        conversation_id=raw_conv,
+                        notify_sound=True,
                         now=now,
                     )
-                elif prev_state != "idle" or removed is not None:
-                    payload, clients = self._broadcast_unlocked(
-                        self._build_event(
-                            event_type="idle",
-                            state="idle",
-                            message="Tarefa concluída · pausa para café",
-                            source=source,
-                            conversation_id=raw_conv,
-                        ),
+                else:
+                    if floor.turn_started_at > 0.0:
+                        floor.turn_duration_s = round(max(0.0, now - floor.turn_started_at), 2)
+                        floor.turn_started_at = 0.0
+                    floor.state = "idle"
+                    floor.active_agents.clear()
+                    floor.sessions.clear()
+                    msg = "Tarefa concluída · pausa para café"
+                    floor.last_message = msg
+                    if prev_state != "idle" or removed is not None:
+                        floor.append_log("sistema", msg, "idle", source, now)
+                    payload, clients = self._broadcast_floor_event_unlocked(
+                        floor,
+                        event_type="idle",
+                        message=msg,
+                        source=source,
+                        conversation_id=raw_conv,
                         now=now,
                     )
-                cur_state = self.state
-                cur_duration = self.turn_duration_s
-            if payload is not None:
-                self._push_to_clients(clients, payload)
+                snap_p = None
+                turn_dur = floor.turn_duration_s
+                turn_rem = remaining
+                cur_state = floor.state
+            else:
+                snap_p = None
+
+        if ev_type == "session_start":
+            if snap_p:
+                self._push_to_clients(clients, snap_p)
             if transcript_path:
                 items, is_init = self.tailer.register_and_poll(
-                    transcript_path, raw_conv, removed_agent or self._conv_agents.get(raw_conv, "kakashi")
+                    transcript_path, raw_conv, floor._conv_agents.get(raw_conv, "kakashi"), floor_id=fid
+                )
+                self._emit_chat_items(items, is_initial=is_init)
+            return {"ok": True, "floor_id": fid, "state": cur_state}
+
+        if ev_type == "turn_done":
+            if struct_changed:
+                with self._lock:
+                    sp, sc = self._broadcast_snapshot_unlocked("floors_snapshot")
+                self._push_to_clients(sc, sp)
+            self._push_to_clients(clients, payload)
+            if transcript_path:
+                items, is_init = self.tailer.register_and_poll(
+                    transcript_path, raw_conv, floor._conv_agents.get(raw_conv, "kakashi"), floor_id=fid
                 )
                 self._emit_chat_items(items, is_initial=is_init)
             return {
                 "ok": True,
+                "floor_id": fid,
                 "state": cur_state,
-                "active_sessions": remaining,
+                "active_sessions": turn_rem,
                 "dirty_files": dirty,
-                "turn_duration_s": cur_duration,
+                "turn_duration_s": turn_dur,
             }
 
+        # Eventos de atividade working / review / idle
         state = str(data.get("state") or ev_type or "working").lower()
         if state in {"file_change", "file_changed"}:
             state = "working"
@@ -1086,11 +1868,15 @@ class OfficeHub:
             state = "working"
 
         file_rel = str(data.get("file") or "").replace("\\", "/").strip()
-        if file_rel and self.root:
+        if file_rel:
             try:
                 p = Path(file_rel)
                 if p.is_absolute():
-                    file_rel = os.path.relpath(p, self.root).replace("\\", "/")
+                    p_res = p.resolve()
+                    if floor.root and p_res.is_relative_to(floor.root):
+                        file_rel = p_res.relative_to(floor.root).as_posix()
+                    else:
+                        file_rel = p_res.name
             except (ValueError, OSError):
                 pass
 
@@ -1118,24 +1904,32 @@ class OfficeHub:
             else:
                 message = "Trabalhando..."
 
-        now = time.time()
         with self._lock:
-            self._prune_stale_sessions_unlocked(now)
+            floor.prune_stale_sessions(now)
+            floor.updated_at = now
             if state == "working":
-                agent = self._resolve_session_agent_unlocked(conv_key, desired_agent)
+                agent = floor.resolve_session_agent(conv_key, desired_agent)
+                floor.ensure_agent_in_squad(agent)
+                prev_state = floor.state
+                floor.state = "working"
+                floor.last_activity = now
+                if prev_state != "working" or floor.turn_started_at <= 0.0:
+                    floor.turn_started_at = now
+                    floor.turn_duration_s = 0.0
                 if conv_key is not None:
-                    prev_sess = self.sessions.get(conv_key)
+                    prev_sess = floor.sessions.get(conv_key)
                     if prev_sess:
                         prev_ag = prev_sess.get("agent")
                         if prev_ag and prev_ag != agent:
                             still_used = {
                                 s.get("agent")
-                                for cid, s in self.sessions.items()
+                                for cid, s in floor.sessions.items()
                                 if cid != conv_key and s.get("agent")
                             }
                             if prev_ag not in still_used:
-                                self.active_agents.pop(prev_ag, None)
-                    self.sessions[conv_key] = {
+                                floor.active_agents.pop(prev_ag, None)
+                    floor.sessions[conv_key] = {
+                        "floor_id": fid,
                         "conversation_id": conv_key,
                         "agent": agent,
                         "action_kind": action_kind,
@@ -1144,69 +1938,114 @@ class OfficeHub:
                         "ts": now,
                     }
                     if raw_conv:
-                        self._conv_agents[raw_conv] = agent
+                        floor._conv_agents[raw_conv] = agent
+                floor.active_agents[agent] = {
+                    "agent": agent,
+                    "state": "working",
+                    "task": message[:80],
+                    "file": file_rel,
+                    "action_kind": action_kind,
+                    "ts": now,
+                }
+            elif state == "review":
+                agent = desired_agent
+                floor.ensure_agent_in_squad(agent)
+                if floor.turn_started_at > 0.0:
+                    floor.turn_duration_s = round(max(0.0, now - floor.turn_started_at), 2)
+                    floor.turn_started_at = 0.0
+                floor.state = "review"
+                floor.sessions.clear()
+                floor.active_agents = {
+                    agent: {"agent": agent, "state": "review", "task": message[:80], "file": file_rel, "action_kind": "", "ts": now}
+                }
+                if source == "mcp":
+                    floor.last_activity = now
             else:
                 agent = desired_agent
+                if floor.turn_started_at > 0.0:
+                    floor.turn_duration_s = round(max(0.0, now - floor.turn_started_at), 2)
+                    floor.turn_started_at = 0.0
+                floor.state = "idle"
+                floor.active_agents.clear()
+                floor.sessions.clear()
+                if source == "mcp":
+                    floor.last_activity = now
 
-            payload, clients = self._broadcast_unlocked(
-                self._build_event(
+            floor.last_message = message[:80]
+            floor.last_agent = agent
+            floor.last_file = file_rel
+            floor.last_action_kind = action_kind if state == "working" else ""
+            floor.append_log(agent, message, state, source, now)
+
+            if struct_changed:
+                payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            else:
+                payload, clients = self._broadcast_floor_event_unlocked(
+                    floor,
                     event_type="file_change" if file_rel else state,
-                    state=state,
                     agent=agent,
                     file_rel=file_rel,
                     message=message,
                     source=source,
                     conversation_id=raw_conv,
                     action_kind=action_kind if state == "working" else "",
-                ),
-                now=now,
-            )
-            cur_state = self.state
-            cur_sessions = len(self.sessions)
+                    notify_sound=(state == "review"),
+                    now=now,
+                )
+            cur_state = floor.state
+            cur_sessions = len(floor.sessions)
 
         self._push_to_clients(clients, payload)
         if transcript_path:
-            items, is_init = self.tailer.register_and_poll(transcript_path, raw_conv, agent)
+            items, is_init = self.tailer.register_and_poll(transcript_path, raw_conv, agent, floor_id=fid)
             self._emit_chat_items(items, is_initial=is_init)
-        return {"ok": True, "state": cur_state, "agent": agent, "active_sessions": cur_sessions}
+        return {"ok": True, "floor_id": fid, "state": cur_state, "agent": agent, "active_sessions": cur_sessions}
 
     def client_count(self) -> int:
         with self._lock:
             return len(self._clients)
 
     def health_payload(self, udp_port: int) -> dict[str, Any]:
+        now = time.time()
         with self._lock:
-            self._prune_stale_sessions_unlocked(time.time())
+            for floor in self.floors.values():
+                floor.prune_stale_sessions(now)
+            sel = self._selected_floor_unlocked()
+            overall_working = any(f.state == "working" for f in self.floors.values())
+            overall_review = any(f.state == "review" for f in self.floors.values())
+            global_state = "working" if overall_working else ("review" if overall_review else sel.state)
             return {
                 "status": "ok",
+                "version": "2.0",
                 "pid": os.getpid(),
-                "state": self.state,
+                "state": global_state,
+                "floor_state": sel.state,
+                "selected_floor_id": sel.uid,
                 "clients": len(self._clients),
-                "root": str(self.root) if self.root else "",
-                "project": self.project_name(),
-                "branch": self.branch,
-                "dirty_files": self.dirty_count,
-                "dirty_list": list(self.dirty_list),
-                "turn_started_at": self.turn_started_at,
-                "turn_duration_s": self.turn_duration_s,
-                "active_sessions": self._active_sessions_unlocked(),
+                "root": str(sel.root) if sel.root else "",
+                "project": sel.root.name if sel.root else sel.name,
+                "branch": sel.branch,
+                "dirty_files": sel.dirty_count,
+                "dirty_list": list(sel.dirty_list),
+                "turn_started_at": sel.turn_started_at,
+                "turn_duration_s": sel.turn_duration_s,
+                "active_sessions": self._all_active_sessions_unlocked(),
+                "floors": self._serialize_floors_unlocked(include_chat=False),
                 "auto_follow": self.auto_follow,
                 "udp_port": udp_port,
-                "uptime_s": round(time.time() - self.started_at, 1),
+                "uptime_s": round(now - self.started_at, 1),
             }
 
 
 class RepoWatcher(threading.Thread):
-    """Monitora arquivos do projeto ativo e transições working <-> review <-> idle."""
+    """Monitora arquivos por repositório único, atualiza Git por andar, timeouts e transcripts."""
 
     def __init__(self, hub: OfficeHub, poll_interval: float = 1.0) -> None:
         super().__init__(daemon=True)
         self.hub = hub
         self.poll_interval = poll_interval
         self._stop_event = threading.Event()
-        self._mtimes: dict[str, float] = {}
-        self._tracked_generation = -1
-        self._last_git_check = 0.0
+        self._repo_cache: dict[str, dict[str, Any]] = {}
 
     def stop(self) -> None:
         self._stop_event.set()
@@ -1240,144 +2079,168 @@ class RepoWatcher(threading.Thread):
 
             now = time.time()
             with self.hub._lock:
-                root = self.hub.root
-                gen = self.hub.root_generation
-                state = self.hub.state
-                last_activity = self.hub.last_activity
-                prev_dirty = self.hub.dirty_count
-                prev_branch = self.hub.branch
-                prev_dirty_list = list(self.hub.dirty_list)
+                unique_roots: dict[str, Path] = {}
+                for fl in self.hub.floors.values():
+                    if fl.root and fl.root.is_dir():
+                        unique_roots[str(fl.root)] = fl.root
 
-            if gen != self._tracked_generation:
-                self._mtimes = self._scan_files(root)
-                self._tracked_generation = gen
-                self._last_git_check = 0.0
+            # Limpa cache de raízes que não têm mais andares
+            for stale_r in list(self._repo_cache.keys()):
+                if stale_r not in unique_roots:
+                    self._repo_cache.pop(stale_r, None)
 
-            if root:
-                current = self._scan_files(root)
-                changed = [
-                    rel
-                    for rel, mtime in current.items()
-                    if rel not in self._mtimes or mtime > self._mtimes[rel]
-                ]
-                self._mtimes = current
-
-                if changed and (now - self._last_git_check) >= 1.5:
-                    dirty, branch, dirty_list = inspect_git(root)
-                    with self.hub._lock:
-                        self.hub.dirty_count = dirty
-                        self.hub.branch = branch
-                        self.hub.dirty_list = dirty_list
-                    self._last_git_check = now
-
-                for rel in changed[:6]:
-                    agent = pick_agent_for_file(rel)
-                    short_name = rel.rsplit("/", 1)[-1]
-                    self.hub.broadcast(
-                        {
-                            "type": "file_change",
-                            "state": "working",
-                            "file": rel,
-                            "agent": agent,
-                            "action_kind": "code",
-                            "message": f"Editando {short_name}",
-                            "source": "watcher",
-                        }
-                    )
-
-                if now - self._last_git_check >= 4.0:
-                    dirty, branch, dirty_list = inspect_git(root)
-                    with self.hub._lock:
-                        self.hub.dirty_count = dirty
-                        self.hub.branch = branch
-                        self.hub.dirty_list = dirty_list
-                    self._last_git_check = now
-
-                    # Se estava em revisão e o usuário fez commit/limpeza, volta para idle
-                    if state == "review" and prev_dirty > 0 and dirty == 0:
-                        self.hub.broadcast(
-                            {
-                                "type": "idle",
-                                "state": "idle",
-                                "dirty_files": 0,
-                                "dirty_list": [],
-                                "message": "Repositório limpo · pausa para café",
-                                "source": "watcher",
-                            }
-                        )
-                        continue
-                    if dirty != prev_dirty or branch != prev_branch or dirty_list != prev_dirty_list:
-                        self.hub.broadcast(
-                            {
-                                "type": "git_sync",
-                                "state": state,
-                                "agent": self.hub.last_event.get("agent", ""),
-                                "dirty_files": dirty,
-                                "dirty_list": dirty_list,
-                                "message": (
-                                    f"{dirty} arquivo(s) pendentes"
-                                    if dirty > 0
-                                    else "Repositório limpo"
-                                ),
-                                "source": "watcher",
-                            }
-                        )
-
-            pruned_to_notify: list[dict[str, Any]] = []
-            with self.hub._lock:
-                pruned = self.hub._prune_stale_sessions_unlocked(now)
-                state = self.hub.state
-                last_activity = self.hub.last_activity
-                dirty_now = self.hub.dirty_count
-                has_sessions = len(self.hub.sessions) > 0
-                if pruned and has_sessions:
-                    pruned_to_notify = pruned
-
-            for sess in pruned_to_notify:
-                ag = str(sess.get("agent") or "")
-                cid = str(sess.get("conversation_id") or "")
-                self.hub.broadcast(
-                    {
-                        "type": "session_done",
-                        "state": "working",
-                        "agent": ag,
-                        "conversation_id": cid,
-                        "action_kind": "code",
-                        "message": f"{ag or 'Sessão'} expirou por inatividade",
-                        "source": "watcher",
+            # 1) Varre mtimes e Git uma vez por repositório único
+            for root_str, root_path in unique_roots.items():
+                entry = self._repo_cache.get(root_str)
+                if entry is None:
+                    dirty, branch, dirty_list = inspect_git(root_path)
+                    entry = {
+                        "mtimes": self._scan_files(root_path),
+                        "last_git": now,
+                        "dirty": dirty,
+                        "branch": branch,
+                        "dirty_list": dirty_list,
                     }
-                )
-
-            if state == "working" and not has_sessions and last_activity > 0 and (now - last_activity) >= self.hub.idle_seconds:
-                if root:
-                    dirty_now, branch_now, dirty_list_now = inspect_git(root)
-                    with self.hub._lock:
-                        self.hub.dirty_count = dirty_now
-                        self.hub.branch = branch_now
-                        self.hub.dirty_list = dirty_list_now
-                if dirty_now > 0:
-                    self.hub.broadcast(
-                        {
-                            "type": "review",
-                            "state": "review",
-                            "agent": "sasuke",
-                            "dirty_files": dirty_now,
-                            "message": f"{dirty_now} arquivo(s) para revisar",
-                            "source": "watcher",
-                        }
-                    )
+                    self._repo_cache[root_str] = entry
+                    changed: list[str] = []
                 else:
-                    self.hub.broadcast(
-                        {
-                            "type": "idle",
-                            "state": "idle",
-                            "dirty_files": 0,
-                            "dirty_list": [],
-                            "message": "Pausa para o café",
-                            "source": "watcher",
-                        }
-                    )
+                    current = self._scan_files(root_path)
+                    prev_m = entry["mtimes"]
+                    changed = [rel for rel, mt in current.items() if rel not in prev_m or mt > prev_m[rel]]
+                    entry["mtimes"] = current
 
+                    if (changed and (now - entry["last_git"]) >= 1.5) or ((now - entry["last_git"]) >= 4.0):
+                        dirty, branch, dirty_list = inspect_git(root_path)
+                        entry["dirty"] = dirty
+                        entry["branch"] = branch
+                        entry["dirty_list"] = dirty_list
+                        entry["last_git"] = now
+
+                if changed:
+                    with self.hub._lock:
+                        cands = [f for f in self.hub.floors.values() if f.root == root_path and not f.is_subagent]
+                        if cands:
+                            sel = self.hub._selected_floor_unlocked()
+                            target_fl = sel if sel in cands else max(cands, key=lambda f: f.updated_at)
+                            target_fid = target_fl.uid
+                        else:
+                            target_fid = ""
+                    if target_fid:
+                        for rel in changed[:4]:
+                            agent = pick_agent_for_file(rel)
+                            short_name = rel.rsplit("/", 1)[-1]
+                            self.hub.handle_incoming_event(
+                                {
+                                    "floor_id": target_fid,
+                                    "type": "file_change",
+                                    "state": "working",
+                                    "file": rel,
+                                    "agent": agent,
+                                    "action_kind": "code",
+                                    "message": f"Editando {short_name}",
+                                    "source": "watcher",
+                                }
+                            )
+
+            # 2) Sincroniza Git por andar e avalia timeouts independentes por andar
+            outgoing: list[tuple[list[queue.Queue[str]], str]] = []
+            with self.hub._lock:
+                for fl in list(self.hub.floors.values()):
+                    if fl.root and str(fl.root) in self._repo_cache:
+                        rcache = self._repo_cache[str(fl.root)]
+                        d_cnt = int(rcache["dirty"])
+                        br = str(rcache["branch"])
+                        d_list = list(rcache["dirty_list"])
+                        git_changed = (d_cnt != fl.dirty_count) or (br != fl.branch) or (d_list != fl.dirty_list)
+                        prev_dirty = fl.dirty_count
+                        fl.dirty_count = d_cnt
+                        fl.branch = br
+                        fl.dirty_list = d_list
+
+                        if git_changed:
+                            if fl.state == "review" and prev_dirty > 0 and d_cnt == 0:
+                                fl.state = "idle"
+                                fl.active_agents.clear()
+                                fl.turn_started_at = 0.0
+                                fl.last_message = "Repositório limpo · pausa para café"
+                                fl.append_log("sistema", fl.last_message, "idle", "watcher", now)
+                                p, cl = self.hub._broadcast_floor_event_unlocked(
+                                    fl, event_type="idle", message=fl.last_message, source="watcher", now=now
+                                )
+                                outgoing.append((cl, p))
+                                continue
+                            p, cl = self.hub._broadcast_floor_event_unlocked(
+                                fl,
+                                event_type="git_sync",
+                                agent=fl.last_agent,
+                                message=f"{d_cnt} arquivo(s) pendentes" if d_cnt > 0 else "Repositório limpo",
+                                source="watcher",
+                                now=now,
+                            )
+                            outgoing.append((cl, p))
+
+                    pruned = fl.prune_stale_sessions(now)
+                    has_sess = len(fl.sessions) > 0
+                    if pruned and has_sess:
+                        for sess in pruned:
+                            ag = str(sess.get("agent") or "")
+                            cid = str(sess.get("conversation_id") or "")
+                            p, cl = self.hub._broadcast_floor_event_unlocked(
+                                fl,
+                                event_type="session_done",
+                                agent=ag,
+                                conversation_id=cid,
+                                action_kind="code",
+                                message=f"{ag or 'Sessão'} expirou por inatividade",
+                                source="watcher",
+                                now=now,
+                            )
+                            outgoing.append((cl, p))
+
+                    if fl.state == "working" and not has_sess and fl.last_activity > 0 and (now - fl.last_activity) >= self.hub.idle_seconds:
+                        if fl.root:
+                            d_now, br_now, dl_now = inspect_git(fl.root)
+                            fl.dirty_count = d_now
+                            fl.branch = br_now
+                            fl.dirty_list = dl_now
+                        if fl.turn_started_at > 0.0:
+                            fl.turn_duration_s = round(max(0.0, now - fl.turn_started_at), 2)
+                            fl.turn_started_at = 0.0
+                        fl.sessions.clear()
+                        if fl.dirty_count > 0:
+                            fl.state = "review"
+                            msg = f"{fl.dirty_count} arquivo(s) para revisar"
+                            fl.last_message = msg
+                            fl.last_agent = "sasuke"
+                            fl.ensure_agent_in_squad("sasuke")
+                            fl.active_agents = {
+                                "sasuke": {"agent": "sasuke", "state": "review", "task": msg, "file": "", "action_kind": "", "ts": now}
+                            }
+                            fl.append_log("sasuke", msg, "review", "watcher", now)
+                            p, cl = self.hub._broadcast_floor_event_unlocked(
+                                fl,
+                                event_type="review",
+                                agent="sasuke",
+                                message=msg,
+                                source="watcher",
+                                notify_sound=True,
+                                now=now,
+                            )
+                            outgoing.append((cl, p))
+                        else:
+                            fl.state = "idle"
+                            fl.active_agents.clear()
+                            fl.last_message = "Pausa para o café"
+                            fl.append_log("sistema", fl.last_message, "idle", "watcher", now)
+                            p, cl = self.hub._broadcast_floor_event_unlocked(
+                                fl, event_type="idle", message=fl.last_message, source="watcher", now=now
+                            )
+                            outgoing.append((cl, p))
+
+            for cl, p in outgoing:
+                self.hub._push_to_clients(cl, p)
+
+            # 3) Faz polling incremental dos transcripts de todos os andares ativos
             new_chat = self.hub.tailer.poll_all()
             if new_chat:
                 self.hub._emit_chat_items(new_chat, is_initial=False)
@@ -1464,7 +2327,9 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
             self.end_headers()
 
         def do_GET(self) -> None:
-            path = self.path.split("?", 1)[0]
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            qs = urllib.parse.parse_qs(parsed.query)
 
             if path in {"/", "/index.html"}:
                 if not html_path.exists():
@@ -1485,38 +2350,57 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 self._send_json(200, hub.health_payload(udp_port))
                 return
 
-            if path == "/chat":
+            if path == "/floors":
                 with hub._lock:
-                    msgs = list(hub.chat_history[-40:])
-                self._send_json(200, {"chat_messages": msgs})
+                    floors_list = hub._serialize_floors_unlocked(include_chat=False)
+                    sel_id = hub.selected_floor_id
+                    auto_follow = hub.auto_follow
+                self._send_json(
+                    200,
+                    {"selected_floor_id": sel_id, "auto_follow": auto_follow, "floors": floors_list},
+                )
+                return
+
+            if path == "/chat":
+                req_fid = (qs.get("floor_id") or [""])[0]
+                with hub._lock:
+                    fl = hub.floors.get(req_fid) if req_fid else hub._selected_floor_unlocked()
+                    if not fl:
+                        self._send_json(404, {"error": "Andar não encontrado"})
+                        return
+                    fid = fl.uid
+                    msgs = list(fl.chat_history[-40:])
+                    thoughts = dict(fl.live_thoughts)
+                self._send_json(200, {"floor_id": fid, "chat_messages": msgs, "live_thoughts": thoughts})
                 return
 
             if path == "/projects":
                 with hub._lock:
-                    hub._prune_stale_sessions_unlocked(time.time())
+                    now = time.time()
+                    for fl in hub.floors.values():
+                        fl.prune_stale_sessions(now)
+                    sel = hub._selected_floor_unlocked()
                     recent = list(hub.recent_projects)
-                    current_root = str(hub.root) if hub.root else ""
                     auto_follow = hub.auto_follow
-                    branch = hub.branch
-                    dirty = hub.dirty_count
-                    dirty_list = list(hub.dirty_list)
-                    turn_started_at = hub.turn_started_at
-                    turn_duration_s = hub.turn_duration_s
-                    active_sessions = hub._active_sessions_unlocked()
+                    floors_list = hub._serialize_floors_unlocked(include_chat=False)
+                    all_sess = hub._all_active_sessions_unlocked()
                 self._send_json(
                     200,
                     {
                         "current": {
-                            "root": current_root,
-                            "project": hub.project_name(),
-                            "branch": branch,
-                            "dirty_files": dirty,
-                            "dirty_list": dirty_list,
+                            "floor_id": sel.uid,
+                            "root": str(sel.root) if sel.root else "",
+                            "project": sel.root.name if sel.root else sel.name,
+                            "branch": sel.branch,
+                            "dirty_files": sel.dirty_count,
+                            "dirty_list": list(sel.dirty_list),
                         },
-                        "dirty_list": dirty_list,
-                        "turn_started_at": turn_started_at,
-                        "turn_duration_s": turn_duration_s,
-                        "active_sessions": active_sessions,
+                        "dirty_list": list(sel.dirty_list),
+                        "turn_started_at": sel.turn_started_at,
+                        "turn_duration_s": sel.turn_duration_s,
+                        "active_sessions": all_sess,
+                        "floors": floors_list,
+                        "selected_floor_id": sel.uid,
                         "auto_follow": auto_follow,
                         "recent": recent,
                     },
@@ -1561,6 +2445,76 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 self._send_json(200, res)
                 return
 
+            if path == "/floor/select":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                fid = str(data.get("floor_id") or "").strip()
+                res = hub.select_floor(fid)
+                if not res:
+                    self._send_json(404, {"error": "Andar não encontrado"})
+                    return
+                self._send_json(200, res)
+                return
+
+            if path == "/floor/create":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                name = str(data.get("name") or "").strip() or "Novo Andar"
+                raw_root = str(data.get("root") or "").strip()
+                if raw_root and not Path(raw_root).is_dir():
+                    self._send_json(400, {"error": f"Diretório inválido: {raw_root}"})
+                    return
+                res = hub.create_floor(
+                    name=name,
+                    root_path=raw_root,
+                    branch=str(data.get("branch") or "").strip(),
+                    theme=str(data.get("theme") or "konoha").strip(),
+                    squad=data.get("squad") if isinstance(data.get("squad"), list) else None,
+                    select=bool(data.get("select", True)),
+                )
+                self._send_json(200, res)
+                return
+
+            if path == "/floor/update":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                fid = str(data.get("floor_id") or "").strip()
+                res = hub.update_floor(
+                    fid,
+                    title=str(data["title"]) if "title" in data else None,
+                    name=str(data["name"]) if "name" in data else None,
+                    theme=str(data["theme"]) if "theme" in data else None,
+                    squad=data.get("squad") if isinstance(data.get("squad"), list) else None,
+                    root_path=str(data["root"]) if "root" in data else None,
+                )
+                if res is None:
+                    self._send_json(404, {"error": "Andar não encontrado"})
+                    return
+                if "error" in res:
+                    self._send_json(400, res)
+                    return
+                self._send_json(200, res)
+                return
+
+            if path == "/floor/remove":
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                fid = str(data.get("floor_id") or "").strip()
+                res = hub.remove_floor(fid)
+                if not res.get("ok"):
+                    self._send_json(400, res)
+                    return
+                self._send_json(200, res)
+                return
+
             if path == "/project":
                 data = self._read_json_body()
                 if data is None:
@@ -1569,14 +2523,24 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 if "auto_follow" in data:
                     with hub._lock:
                         hub.auto_follow = bool(data["auto_follow"])
+                        p, cl = hub._broadcast_snapshot_unlocked("floors_snapshot")
+                    hub._push_to_clients(cl, p)
                 raw_root = str(data.get("root") or "").strip()
                 if raw_root:
                     target = Path(raw_root)
                     if not target.is_dir():
                         self._send_json(400, {"error": f"Diretório inválido: {raw_root}"})
                         return
-                    hub.set_root(target, source="ui", announce=True)
+                    fid = str(data.get("floor_id") or "").strip() or None
+                    hub.link_project(target, floor_id=fid, source="ui")
                 self._send_json(200, hub.health_payload(udp_port))
+                return
+
+            if path == "/chat/clear":
+                data = self._read_json_body() or {}
+                fid = str(data.get("floor_id") or "").strip() or None
+                cleared_fid = hub.clear_chat(fid)
+                self._send_json(200, {"ok": True, "floor_id": cleared_fid})
                 return
 
             if path == "/shutdown":
@@ -1584,11 +2548,6 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 srv = server_ref.get("instance")
                 if srv:
                     threading.Thread(target=srv.shutdown, daemon=True).start()
-                return
-
-            if path == "/chat/clear":
-                hub.clear_chat()
-                self._send_json(200, {"ok": True})
                 return
 
             self._send_json(404, {"error": "not found"})
@@ -1642,12 +2601,13 @@ def _request_shutdown(port: int) -> bool:
 def main() -> None:
     script_dir = Path(__file__).resolve().parent
 
-    parser = argparse.ArgumentParser(description="Konoha Agent Office server")
+    parser = argparse.ArgumentParser(description="Konoha Agent Office HQ server")
     parser.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT)
     parser.add_argument("--udp-port", type=int, default=DEFAULT_UDP_PORT)
     parser.add_argument("--root", type=Path, default=None, help="Diretório inicial opcional do projeto")
     parser.add_argument("--idle", type=float, default=15.0)
-    parser.add_argument("--no-auto-follow", action="store_true", help="Não trocar de projeto automaticamente via hooks")
+    parser.add_argument("--auto-follow", action="store_true", help="Alternar andar focado automaticamente ao receber hooks")
+    parser.add_argument("--no-auto-follow", action="store_true", help="Manter andar focado fixo (padrão na v2.0)")
     parser.add_argument("--replace", action="store_true", help="Encerra instância anterior na porta antes de subir")
     args = parser.parse_args()
 
@@ -1668,7 +2628,6 @@ def main() -> None:
         if candidate.is_dir():
             initial_root = candidate
     else:
-        # Se rodar dentro de um projeto específico (não em ~/.agent-office nem na pasta pai Projetos), auto-vincula
         parent = script_dir.parent if script_dir.name == ".agent-office" else script_dir
         if (parent / ".git").exists():
             initial_root = parent
@@ -1693,7 +2652,7 @@ def main() -> None:
         root=initial_root,
         data_dir=data_dir,
         idle_seconds=args.idle,
-        auto_follow=not args.no_auto_follow,
+        auto_follow=bool(args.auto_follow and not args.no_auto_follow),
     )
     watcher = RepoWatcher(hub=hub)
     watcher.start()
@@ -1723,9 +2682,9 @@ def main() -> None:
     assert server is not None
     server_ref["instance"] = server
 
-    root_label = str(initial_root) if initial_root else "auto-follow via Antigravity"
+    root_label = str(initial_root) if initial_root else "multi-andar via Antigravity"
     print(
-        f"Konoha Agent Office ativo em http://127.0.0.1:{args.port} "
+        f"Konoha Agent Office HQ v2.0 ativo em http://127.0.0.1:{args.port} "
         f"(UDP :{args.udp_port if udp_active else 'off'}, {root_label})",
         flush=True,
     )
@@ -1733,7 +2692,7 @@ def main() -> None:
     try:
         server.serve_forever()
     except KeyboardInterrupt:
-        print("\nEncerrando Agent Office...", flush=True)
+        print("\nEncerrando Agent Office HQ...", flush=True)
     finally:
         server.server_close()
         udp_server.stop()
