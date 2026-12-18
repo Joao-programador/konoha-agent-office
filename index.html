@@ -37,6 +37,9 @@
 
       --canvas-mat: #EAE4D8;
       --scrim: rgba(31, 33, 36, 0.44);
+      --danger: #9E2A30;
+      --danger-soft: rgba(158, 42, 48, 0.10);
+      --danger-border: rgba(158, 42, 48, 0.34);
       --shadow-xs: 0 1px 2px rgba(31, 33, 36, 0.05);
       --shadow-modal: 0 18px 44px rgba(31, 33, 36, 0.16);
       --rail-width: 340px;
@@ -64,11 +67,15 @@
 
       --canvas-mat: #0E0D0B;
       --scrim: rgba(8, 7, 6, 0.72);
+      --danger: #F07B80;
+      --danger-soft: rgba(240, 123, 128, 0.14);
+      --danger-border: rgba(240, 123, 128, 0.36);
       --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.30);
       --shadow-modal: 0 22px 54px rgba(0, 0, 0, 0.56);
     }
 
     * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
 
     html, body {
       margin: 0;
@@ -121,7 +128,6 @@
       gap: 7px;
       flex: 1 1 auto;
       min-width: 0;
-      overflow: hidden;
     }
 
     .topbar-center,
@@ -162,13 +168,21 @@
       letter-spacing: 0.02em;
     }
 
+    .floor-switcher-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      min-width: 0;
+      max-width: 100%;
+    }
+
     .project-pill {
       display: inline-flex;
       align-items: center;
       gap: 6px;
       height: 28px;
-      max-width: 230px;
-      padding: 0 9px;
+      max-width: 270px;
+      padding: 0 8px 0 9px;
       border-radius: 6px;
       border: 1px solid var(--border);
       background: var(--surface-recessed);
@@ -179,21 +193,152 @@
       transition: background-color 110ms ease, border-color 110ms ease;
     }
 
-    .project-pill:hover {
+    .project-pill:hover,
+    .project-pill[aria-expanded="true"] {
       background: var(--surface-hover);
       border-color: var(--border-strong);
+    }
+
+    .floor-menu-code {
+      color: var(--accent);
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
     }
 
     .project-pill-name {
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      min-width: 0;
     }
 
     .project-pill-branch {
-      color: var(--accent);
+      color: var(--ink-muted);
       font-size: 10px;
+      font-weight: 500;
       flex-shrink: 0;
+      max-width: 96px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .floor-menu-popover {
+      position: absolute;
+      top: calc(100% + 6px);
+      left: 0;
+      width: 356px;
+      max-width: calc(100vw - 20px);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 10px;
+      box-shadow: var(--shadow-modal);
+      z-index: 45;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .floor-menu-popover[hidden] { display: none; }
+
+    .floor-menu-head {
+      padding: 8px 11px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-recessed);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+
+    .floor-menu-list {
+      max-height: 300px;
+      overflow-y: auto;
+      padding: 6px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .floor-menu-row {
+      display: flex;
+      align-items: stretch;
+      gap: 4px;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      background: var(--surface);
+      transition: background-color 110ms ease, border-color 110ms ease;
+    }
+    .floor-menu-row:hover { background: var(--surface-recessed); border-color: var(--border-strong); }
+    .floor-menu-row.selected { background: var(--accent-soft); border-color: var(--accent); }
+
+    .floor-menu-main {
+      flex: 1;
+      min-width: 0;
+      appearance: none;
+      border: none;
+      background: transparent;
+      padding: 6px 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .floor-menu-top {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink);
+      min-width: 0;
+    }
+    .floor-menu-title {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex: 1;
+      min-width: 0;
+    }
+    .floor-menu-sub {
+      font-size: 10px;
+      color: var(--ink-secondary);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .floor-menu-close {
+      appearance: none;
+      border: none;
+      border-left: 1px solid var(--border);
+      background: transparent;
+      color: var(--ink-muted);
+      width: 28px;
+      flex-shrink: 0;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .floor-menu-close:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+    }
+
+    .floor-menu-foot {
+      padding: 7px 8px;
+      border-top: 1px solid var(--border);
+      background: var(--surface-recessed);
+      display: flex;
+      gap: 6px;
     }
 
     .conn-pill {
@@ -376,9 +521,15 @@
       padding: 2px 0;
     }
 
-    .elev-btn {
+    .elev-item {
       position: relative;
       width: 54px;
+      flex-shrink: 0;
+    }
+
+    .elev-btn {
+      position: relative;
+      width: 100%;
       padding: 6px 4px;
       border-radius: 8px;
       border: 1px solid var(--border);
@@ -399,6 +550,36 @@
       box-shadow: inset 0 0 0 1px var(--accent);
     }
 
+    .elev-close {
+      position: absolute;
+      top: 2px;
+      right: 2px;
+      z-index: 2;
+      width: 15px;
+      height: 15px;
+      padding: 0;
+      border-radius: 4px;
+      border: 1px solid transparent;
+      background: var(--surface);
+      color: var(--ink-muted);
+      font-size: 11px;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      opacity: 0;
+      transition: opacity 110ms ease, color 110ms ease, background-color 110ms ease, border-color 110ms ease;
+    }
+    .elev-item:hover .elev-close,
+    .elev-item:focus-within .elev-close { opacity: 1; }
+    .elev-close:hover {
+      color: var(--danger);
+      background: var(--danger-soft);
+      border-color: var(--danger-border);
+    }
+
     .elev-code {
       font-size: 11.5px;
       font-weight: 700;
@@ -408,12 +589,16 @@
 
     .elev-name {
       max-width: 48px;
-      font-size: 8.5px;
+      font-size: 8.2px;
       color: var(--ink-secondary);
-      white-space: nowrap;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
       overflow: hidden;
       text-overflow: ellipsis;
-      line-height: 1.1;
+      word-break: break-word;
+      text-align: center;
+      line-height: 1.15;
     }
 
     .elev-meta {
@@ -712,6 +897,21 @@
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+    }
+
+    .floor-rename-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .floor-rename-row[hidden] { display: none; }
+    .floor-rename-row .input {
+      height: 24px;
+      font-size: 11px;
+      padding: 0 7px;
+      flex: 1;
+      min-width: 0;
     }
 
     .floor-theme-select {
@@ -1026,10 +1226,15 @@
     .input:focus, .select:focus { border-color: var(--accent); }
 
     .mini-btn {
-      appearance: none; border: 1px solid transparent; background: transparent; color: var(--ink-muted);
-      border-radius: 4px; padding: 1px 6px; font-size: 10px; font-weight: 600; cursor: pointer;
+      appearance: none; border: 1px solid transparent; background: transparent; color: var(--ink-secondary);
+      border-radius: 4px; padding: 2px 6px; font-size: 10px; font-weight: 600; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px; flex-shrink: 0;
+      transition: background-color 110ms ease, border-color 110ms ease, color 110ms ease;
     }
     .mini-btn:hover { color: var(--ink); background: var(--surface-recessed); border-color: var(--border); }
+    .mini-btn-danger { border-color: var(--border); color: var(--danger); }
+    .mini-btn-danger:hover { color: var(--danger); background: var(--danger-soft); border-color: var(--danger-border); }
+    .mini-btn-icon { width: 22px; height: 22px; padding: 0; font-size: 13px; line-height: 1; }
 
     /* =========================================================================
        COMPACT MODE & MODALS
@@ -1135,16 +1340,33 @@
     .form-inline { display: flex; gap: 6px; }
     .form-inline .input { flex: 1; min-width: 0; }
     .project-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
-    .project-item {
-      width: 100%; appearance: none; border: 1px solid var(--border); background: var(--surface);
-      border-radius: 7px; padding: 7px 10px; display: flex; align-items: center; justify-content: space-between;
-      gap: 8px; text-align: left; cursor: pointer;
+    .project-row {
+      display: flex; align-items: center; gap: 6px;
+      border: 1px solid var(--border); background: var(--surface);
+      border-radius: 7px; padding: 4px 7px 4px 4px;
+      transition: background-color 110ms ease, border-color 110ms ease;
     }
-    .project-item:hover { background: var(--surface-recessed); border-color: var(--border-strong); }
-    .project-item.active { border-color: var(--accent); background: var(--accent-soft); }
-    .project-item-path { font-size: 10.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+    .project-row:hover { background: var(--surface-recessed); border-color: var(--border-strong); }
+    .project-row.active { border-color: var(--accent); background: var(--accent-soft); }
+    .project-item-main {
+      flex: 1; min-width: 0; appearance: none; border: none; background: transparent;
+      padding: 4px 6px; display: flex; align-items: center; justify-content: space-between;
+      gap: 8px; text-align: left; cursor: pointer; color: var(--ink);
+    }
+    .project-row-actions {
+      display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0;
+    }
+    .project-item-path { font-size: 10.5px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; min-width: 0; }
+    .project-active-box {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface-recessed);
+    }
+    .project-active-box[hidden] { display: none; }
+    .project-active-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+    .project-active-name { font-size: 12px; font-weight: 700; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .project-active-path { font-size: 10.5px; color: var(--ink-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .status-msg { font-size: 11px; color: var(--ink-secondary); min-height: 16px; }
-    .status-msg.error { color: #b63e44; }
+    .status-msg.error { color: var(--danger); }
 
     .git-file-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
     .git-file-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-recessed); font-size: 11.5px; }
@@ -1192,7 +1414,8 @@
       .topbar { padding: 0 10px; gap: 6px; }
       .topbar-left { gap: 5px; }
       .topbar-right { gap: 4px; }
-      .project-pill { max-width: 148px; }
+      .project-pill { max-width: 175px; }
+      .project-pill-branch { display: none; }
       .topbar-right .btn-label-full { display: none; }
       .topbar-right .btn { padding: 0 7px; min-width: 28px; }
     }
@@ -1223,13 +1446,29 @@
           <span class="tag-pill hide-md">HQ</span>
         </div>
 
-        <button id="btnProject" type="button" class="project-pill mono" title="Gerenciar projeto e pastas">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-6l-2-2H5a2 2 0 0 0-2 2Z" />
-          </svg>
-          <span id="projectName" class="project-pill-name">Shinobi HQ</span>
-          <span id="projectBranch" class="project-pill-branch" hidden></span>
-        </button>
+        <div class="floor-switcher-wrap">
+          <button id="btnFloorMenu" type="button" class="project-pill mono" title="Alternar entre andares/conversas ou gerenciar pastas" aria-haspopup="true" aria-expanded="false">
+            <span id="floorMenuDot" class="dot dot-idle"></span>
+            <span id="floorMenuCode" class="floor-menu-code">1F</span>
+            <span id="projectName" class="project-pill-name">Shinobi HQ</span>
+            <span id="projectBranch" class="project-pill-branch" hidden></span>
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink:0; opacity:0.7;">
+              <polyline points="6 9 12 15 18 9" />
+            </svg>
+          </button>
+
+          <div id="floorMenuPopover" class="floor-menu-popover" role="menu" aria-label="Andares e conversas abertas" hidden>
+            <div class="floor-menu-head">
+              <span>Andares e Conversas</span>
+              <span id="floorMenuCount" class="mono" style="color:var(--ink-secondary); font-weight:500;">1 ativo</span>
+            </div>
+            <div id="floorMenuList" class="floor-menu-list"></div>
+            <div class="floor-menu-foot">
+              <button id="btnPopoverNewFloor" type="button" class="btn" style="flex:1; height:27px; font-size:11px;">+ Novo Andar</button>
+              <button id="btnPopoverProjects" type="button" class="btn" style="flex:1; height:27px; font-size:11px;">Pastas e Ignorados</button>
+            </div>
+          </div>
+        </div>
 
         <button id="btnAutoFollow" type="button" class="btn hide-sm" title="Fixar andar atual ou seguir automaticamente novas atividades" aria-pressed="false">
           <svg id="iconFollowLock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1358,6 +1597,12 @@
               <div class="floor-banner-title">
                 <span id="drawerFloorName" style="overflow:hidden; text-overflow:ellipsis;">1F · Shinobi HQ</span>
                 <span id="drawerSubBadge" class="elev-sub-badge mono" hidden>sub</span>
+                <button id="btnRenameFloor" type="button" class="mini-btn" title="Renomear conversa deste andar" aria-label="Renomear andar" style="padding:2px 4px;">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+                  </svg>
+                </button>
               </div>
               <div style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
                 <select id="floorThemeSelect" class="floor-theme-select" aria-label="Tema do andar" title="Mudar estilo visual deste andar">
@@ -1366,10 +1611,15 @@
                   <option value="cafe">Loft Café</option>
                   <option value="zen">Jardim Zen</option>
                 </select>
-                <button id="btnRemoveFloor" type="button" class="mini-btn" title="Fechar/remover este andar" aria-label="Remover andar" hidden>×</button>
+                <button id="btnRemoveFloor" type="button" class="mini-btn mini-btn-danger" title="Fechar e remover este andar da interface" aria-label="Fechar andar">Fechar</button>
               </div>
             </div>
             <div id="drawerFloorSub" class="floor-banner-sub mono">branch: main · conversa isolada</div>
+            <form id="floorRenameForm" class="floor-rename-row" hidden>
+              <input id="floorRenameInput" class="input" type="text" maxlength="42" placeholder="Título curto da conversa..." aria-label="Novo título do andar" />
+              <button type="submit" class="btn btn-accent" style="height:24px; padding:0 8px; font-size:10.5px;">Salvar</button>
+              <button id="btnCancelRenameFloor" type="button" class="mini-btn" title="Cancelar">Cancelar</button>
+            </form>
           </div>
 
           <div class="rail-tabs-bar">
@@ -1602,6 +1852,15 @@
           <input id="chkAutoFollow" type="checkbox" />
         </label>
 
+        <div id="currentFloorProjectBar" class="project-active-box" hidden>
+          <div class="project-active-meta">
+            <span class="field-label">Projeto deste andar</span>
+            <span id="currentFloorProjectName" class="project-active-name"></span>
+            <span id="currentFloorProjectPath" class="project-active-path mono"></span>
+          </div>
+          <button id="btnMuteCurrentProject" type="button" class="btn mini-btn-danger" style="height:28px; font-size:11px; flex-shrink:0;">Tirar da UI</button>
+        </div>
+
         <form id="projectForm" class="field-group">
           <label class="field-label" for="projectPathInput">Vincular pasta ao andar atual (ou abrir projeto)</label>
           <div class="form-inline">
@@ -1612,8 +1871,13 @@
         </form>
 
         <div class="field-group">
-          <span class="field-label">Projetos recentes</span>
+          <span class="field-label">Projetos recentes (clique para abrir · Silenciar oculta e ignora hooks)</span>
           <ul id="recentProjectsList" class="project-list"></ul>
+        </div>
+
+        <div id="ignoredProjectsSection" class="field-group" hidden>
+          <span class="field-label">Projetos ignorados / ocultos da interface</span>
+          <ul id="ignoredProjectsList" class="project-list"></ul>
         </div>
       </div>
     </div>
@@ -1641,7 +1905,7 @@
       <div class="modal-head">
         <div class="modal-title-group">
           <h2 id="guideModalTitle" class="modal-title">Guia Completo de Uso</h2>
-          <span class="modal-counter mono">Konoha Agent Office HQ v2.0</span>
+          <span class="modal-counter mono">Konoha Agent Office HQ v2.1</span>
         </div>
         <button id="btnCloseGuideModal" type="button" class="btn btn-icon" title="Fechar (Esc)" aria-label="Fechar guia">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
@@ -2163,6 +2427,8 @@
         showChatSteps: false,
         autoFollow: false,
         recentProjects: [],
+        ignoredProjects: [],
+        floorMenuOpen: false,
         modalOpen: null, // 'roster' | 'newFloor' | 'project' | 'git' | 'guide' | null
         rosterSearch: '',
         modalPreview: 'idle',
@@ -3139,6 +3405,7 @@
         }
         if (typeof data.auto_follow === 'boolean') state.autoFollow = data.auto_follow;
         if (Array.isArray(data.recent_projects)) state.recentProjects = data.recent_projects;
+        if (Array.isArray(data.ignored_projects)) state.ignoredProjects = data.ignored_projects;
         syncAllUI();
       }
 
@@ -3310,6 +3577,114 @@
         updateChatLiveBar();
       }
 
+      function getFloorHeadline(floor) {
+        if (!floor) return 'Shinobi HQ';
+        return (floor.title && floor.title.trim()) ? floor.title.trim() : (floor.name || 'Shinobi HQ');
+      }
+
+      function isWaitingLobby(floor) {
+        return Boolean(floor && state.floors.length <= 1 && floor.uid === 'lobby:waiting');
+      }
+
+      function toggleFloorMenu(force) {
+        const next = typeof force === 'boolean' ? force : !state.floorMenuOpen;
+        state.floorMenuOpen = next;
+        const pop = document.getElementById('floorMenuPopover');
+        const btn = document.getElementById('btnFloorMenu');
+        if (pop) pop.hidden = !next;
+        if (btn) btn.setAttribute('aria-expanded', String(next));
+        if (next) renderFloorMenu();
+      }
+
+      function renderFloorMenu() {
+        const list = document.getElementById('floorMenuList');
+        const cnt = document.getElementById('floorMenuCount');
+        if (!list) return;
+        const activeCount = state.floors.filter(f => getFloorStatus(f) !== 'idle').length;
+        if (cnt) cnt.textContent = activeCount > 0 ? `${activeCount} ativo(s)` : `${state.floors.length} andar(es)`;
+        list.innerHTML = '';
+        state.floors.forEach((floor, idx) => {
+          const lbl = getFloorLabel(idx);
+          const st = getFloorStatus(floor);
+          const headline = getFloorHeadline(floor);
+          const isSel = floor.uid === state.selectedFloorUid;
+          const subParts = [floor.name || 'Shinobi HQ'];
+          if (floor.branch) subParts.push(floor.branch);
+          if (floor.dirtyCount > 0) subParts.push(`${floor.dirtyCount} git`);
+          if (floor.lastMessage) subParts.push(floor.lastMessage);
+
+          const row = document.createElement('div');
+          row.className = `floor-menu-row ${isSel ? 'selected' : ''}`;
+          const mainBtn = document.createElement('button');
+          mainBtn.type = 'button';
+          mainBtn.className = 'floor-menu-main';
+          mainBtn.innerHTML = `
+            <span class="floor-menu-top">
+              <span class="mono" style="color:var(--accent); font-size:10.5px; flex-shrink:0;">${escapeHtml(lbl)}</span>
+              <span class="dot dot-${st} ${st !== 'idle' ? 'dot-pulse' : ''}"></span>
+              <span class="floor-menu-title">${escapeHtml(headline)}</span>
+              ${floor.isSubagent ? '<span class="elev-sub-badge mono">sub</span>' : ''}
+            </span>
+            <span class="floor-menu-sub mono">${escapeHtml(subParts.join(' · '))}</span>
+          `;
+          mainBtn.addEventListener('click', () => {
+            toggleFloorMenu(false);
+            selectFloor(floor.uid, false);
+          });
+          row.appendChild(mainBtn);
+
+          if (!isWaitingLobby(floor)) {
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'floor-menu-close';
+            closeBtn.title = `Fechar ${lbl}`;
+            closeBtn.setAttribute('aria-label', `Fechar ${lbl}`);
+            closeBtn.textContent = '×';
+            closeBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              removeFloorById(floor.uid);
+            });
+            row.appendChild(closeBtn);
+          }
+          list.appendChild(row);
+        });
+      }
+
+      function closeInlineRename() {
+        const form = document.getElementById('floorRenameForm');
+        if (form) form.hidden = true;
+      }
+
+      async function removeFloorById(fid) {
+        if (!fid) return;
+        closeInlineRename();
+        if (state.sseConnected) {
+          try {
+            const resp = await fetch('/floor/remove', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ floor_id: fid })
+            });
+            if (resp.ok) {
+              showToast('Andar removido.');
+              return;
+            }
+          } catch (_) {}
+        }
+        state.floors = state.floors.filter(f => f.uid !== fid);
+        if (state.floors.length === 0) {
+          state.floors = [createFloor({
+            uid: 'lobby:waiting',
+            name: 'Shinobi HQ',
+            title: 'Aguardando Antigravity',
+            theme: 'konoha'
+          })];
+        }
+        if (!getFloorByUid(state.selectedFloorUid)) state.selectedFloorUid = state.floors[0].uid;
+        syncAllUI();
+        showToast('Andar removido.');
+      }
+
       function syncElevatorStrip() {
         const list = document.getElementById('elevList');
         if (!list) return;
@@ -3318,14 +3693,19 @@
           const st = getFloorStatus(floor);
           const lbl = getFloorLabel(idx);
           floor.label = lbl;
+          const headline = getFloorHeadline(floor);
           const workCount = floor.agents.filter(a => a.state === 'WORKING').length;
+
+          const wrap = document.createElement('div');
+          wrap.className = `elev-item ${floor.uid === state.selectedFloorUid ? 'selected' : ''}`;
+
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = `elev-btn ${floor.uid === state.selectedFloorUid ? 'selected' : ''}`;
-          btn.title = `${lbl} · ${floor.name}${floor.title ? ' (' + floor.title + ')' : ''} [${ARCH_THEMES[floor.theme].label}]`;
+          btn.title = `${lbl} · ${headline}${floor.name && headline !== floor.name ? ' · ' + floor.name : ''}${floor.branch ? ' (' + floor.branch + ')' : ''} [${ARCH_THEMES[floor.theme].label}]`;
           btn.innerHTML = `
             <span class="elev-code mono">${lbl}</span>
-            <span class="elev-name mono">${escapeHtml(floor.name)}</span>
+            <span class="elev-name">${escapeHtml(headline)}</span>
             <span class="elev-meta mono">
               <span class="dot dot-${st} ${st !== 'idle' ? 'dot-pulse' : ''}"></span>
               <span>${workCount > 0 ? workCount : floor.agents.length}</span>
@@ -3334,7 +3714,23 @@
           `;
           btn.addEventListener('click', () => selectFloor(floor.uid, false));
           btn.addEventListener('dblclick', () => selectFloor(floor.uid, true));
-          list.appendChild(btn);
+          wrap.appendChild(btn);
+
+          if (!isWaitingLobby(floor)) {
+            const closeBtn = document.createElement('button');
+            closeBtn.type = 'button';
+            closeBtn.className = 'elev-close';
+            closeBtn.title = `Fechar ${lbl}`;
+            closeBtn.setAttribute('aria-label', `Fechar ${lbl}`);
+            closeBtn.textContent = '×';
+            closeBtn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              removeFloorById(floor.uid);
+            });
+            wrap.appendChild(closeBtn);
+          }
+
+          list.appendChild(wrap);
         });
       }
 
@@ -3342,9 +3738,14 @@
         const floor = getSelectedFloor();
         if (!floor) return;
         const lbl = getFloorLabel(getSelectedFloorIndex());
-        document.getElementById('projectName').textContent = floor.name || 'Shinobi HQ';
+        const st = getFloorStatus(floor);
+        const headline = getFloorHeadline(floor);
+        document.getElementById('floorMenuDot').className = `dot dot-${st} ${st !== 'idle' ? 'dot-pulse' : ''}`;
+        document.getElementById('floorMenuCode').textContent = lbl;
+        document.getElementById('projectName').textContent = headline;
         const brEl = document.getElementById('projectBranch');
-        if (floor.branch) { brEl.textContent = floor.branch; brEl.hidden = false; }
+        const subMeta = (floor.title && floor.name && floor.title !== floor.name) ? floor.name : (floor.branch || '');
+        if (subMeta) { brEl.textContent = subMeta; brEl.hidden = false; }
         else { brEl.textContent = ''; brEl.hidden = true; }
 
         const afBtn = document.getElementById('btnAutoFollow');
@@ -3356,14 +3757,14 @@
           document.getElementById('iconFollowAuto').style.display = state.autoFollow ? 'block' : 'none';
         }
 
-        document.getElementById('drawerFloorName').textContent = `${lbl} · ${floor.name}`;
+        document.getElementById('drawerFloorName').textContent = `${lbl} · ${headline}`;
         document.getElementById('drawerSubBadge').hidden = !floor.isSubagent;
         const themeSel = document.getElementById('floorThemeSelect');
         if (themeSel) themeSel.value = floor.theme;
-        document.getElementById('btnRemoveFloor').hidden = state.floors.length <= 1;
+        document.getElementById('btnRemoveFloor').hidden = isWaitingLobby(floor);
 
         const subParts = [];
-        if (floor.title) subParts.push(floor.title);
+        if (floor.name && headline !== floor.name) subParts.push(`pasta: ${floor.name}`);
         if (floor.branch) subParts.push(`branch: ${floor.branch}`);
         subParts.push(`${floor.agents.length} ninjas`);
         document.getElementById('drawerFloorSub').textContent = subParts.join(' · ');
@@ -3505,6 +3906,7 @@
         syncSquadAndLogs();
         syncStatusStrip();
         renderChatFeed();
+        if (state.floorMenuOpen) renderFloorMenu();
         if (state.modalOpen === 'roster') buildRosterModal();
         if (state.modalOpen === 'git') renderGitModal();
         if (state.modalOpen === 'project') renderProjectModal();
@@ -3620,6 +4022,7 @@
 
       async function selectFloor(uid, switchToFloor) {
         if (!getFloorByUid(uid)) return;
+        closeInlineRename();
         state.selectedFloorUid = uid;
         state.chatFilterAgent = 'all';
         if (switchToFloor) setViewMode('floor');
@@ -3740,30 +4143,149 @@
         `).join('')}</ul>`;
       }
 
+      function buildProjectActionRow({ path, isActive, onSelect, actions }) {
+        const name = path.split(/[\\/]/).filter(Boolean).pop() || path;
+        const li = document.createElement('li');
+        li.className = `project-row ${isActive ? 'active' : ''}`;
+
+        const mainBtn = document.createElement('button');
+        mainBtn.type = 'button';
+        mainBtn.className = 'project-item-main';
+        mainBtn.title = path;
+        mainBtn.innerHTML = `<span style="font-weight:600; flex-shrink:0;">${escapeHtml(name)}</span><span class="project-item-path mono">${escapeHtml(path)}</span>`;
+        if (onSelect) mainBtn.addEventListener('click', onSelect);
+        li.appendChild(mainBtn);
+
+        if (actions && actions.length > 0) {
+          const actWrap = document.createElement('div');
+          actWrap.className = 'project-row-actions';
+          actions.forEach(act => {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = act.cls || 'mini-btn';
+            btn.title = act.title || act.label;
+            btn.setAttribute('aria-label', act.title || act.label);
+            btn.textContent = act.label;
+            btn.addEventListener('click', (e) => {
+              e.stopPropagation();
+              act.onClick();
+            });
+            actWrap.appendChild(btn);
+          });
+          li.appendChild(actWrap);
+        }
+        return li;
+      }
+
+      async function postProjectAction(endpoint, rootPath, successMsg) {
+        const statusEl = document.getElementById('projectFormStatus');
+        if (!state.sseConnected) {
+          statusEl.textContent = 'Servidor offline.';
+          statusEl.classList.add('error');
+          return;
+        }
+        statusEl.classList.remove('error');
+        statusEl.textContent = 'Atualizando...';
+        try {
+          const resp = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ root: rootPath })
+          });
+          const data = await resp.json();
+          if (!resp.ok) {
+            statusEl.textContent = data.error || 'Falha ao atualizar projeto.';
+            statusEl.classList.add('error');
+            return;
+          }
+          if (Array.isArray(data.recent)) state.recentProjects = data.recent;
+          if (Array.isArray(data.ignored_projects)) state.ignoredProjects = data.ignored_projects;
+          renderProjectModal();
+          statusEl.textContent = successMsg;
+          showToast(successMsg);
+        } catch (_) {
+          statusEl.textContent = 'Falha ao falar com servidor.';
+          statusEl.classList.add('error');
+        }
+      }
+
       function renderProjectModal() {
         const floor = getSelectedFloor();
         document.getElementById('projectModalBranch').textContent = floor && floor.branch ? `branch ${floor.branch}` : (floor && floor.root ? 'sem git' : 'multi-andar');
         document.getElementById('chkAutoFollow').checked = state.autoFollow;
         document.getElementById('projectPathInput').value = (floor && floor.root) || '';
 
+        const activeBar = document.getElementById('currentFloorProjectBar');
+        const activeBtn = document.getElementById('btnMuteCurrentProject');
+        if (activeBar && floor && floor.root && state.sseConnected) {
+          activeBar.hidden = false;
+          document.getElementById('currentFloorProjectName').textContent = floor.name || 'Projeto atual';
+          document.getElementById('currentFloorProjectPath').textContent = floor.root;
+          activeBtn.onclick = () => postProjectAction('/project/ignore', floor.root, 'Projeto removido e silenciado.');
+        } else if (activeBar) {
+          activeBar.hidden = true;
+        }
+
         const ul = document.getElementById('recentProjectsList');
+        const igSec = document.getElementById('ignoredProjectsSection');
+        const igUl = document.getElementById('ignoredProjectsList');
         if (!state.sseConnected) {
           ul.innerHTML = '<li class="status-msg mono">Servidor offline: inicie server.py para gerenciar pastas reais.</li>';
+          if (igSec) igSec.hidden = true;
           return;
         }
         if (!state.recentProjects || state.recentProjects.length === 0) {
           ul.innerHTML = '<li class="status-msg mono">Nenhum projeto recente ainda.</li>';
-          return;
+        } else {
+          ul.innerHTML = '';
+          state.recentProjects.forEach(p => {
+            const isCur = floor && floor.root && p.toLowerCase() === floor.root.toLowerCase();
+            ul.appendChild(buildProjectActionRow({
+              path: p,
+              isActive: Boolean(isCur),
+              onSelect: () => applyProjectChange({ root: p, floor_id: floor ? floor.uid : '' }),
+              actions: [
+                {
+                  label: 'Silenciar',
+                  cls: 'mini-btn mini-btn-danger',
+                  title: 'Remover andares deste projeto e ignorar futuros hooks',
+                  onClick: () => postProjectAction('/project/ignore', p, 'Projeto silenciado e removido da interface.')
+                },
+                {
+                  label: '×',
+                  cls: 'mini-btn mini-btn-icon',
+                  title: 'Remover dos recentes',
+                  onClick: () => postProjectAction('/project/remove', p, 'Projeto removido dos recentes.')
+                }
+              ]
+            }));
+          });
         }
-        ul.innerHTML = '';
-        state.recentProjects.forEach(p => {
-          const isCur = floor && floor.root && p.toLowerCase() === floor.root.toLowerCase();
-          const name = p.split(/[\\/]/).filter(Boolean).pop() || p;
-          const li = document.createElement('li');
-          li.innerHTML = `<button type="button" class="project-item ${isCur ? 'active' : ''}"><span style="font-weight:600; flex-shrink:0;">${escapeHtml(name)}</span><span class="project-item-path mono">${escapeHtml(p)}</span></button>`;
-          li.querySelector('button').addEventListener('click', () => applyProjectChange({ root: p, floor_id: floor ? floor.uid : '' }));
-          ul.appendChild(li);
-        });
+
+        if (igSec && igUl) {
+          if (!state.ignoredProjects || state.ignoredProjects.length === 0) {
+            igSec.hidden = true;
+            igUl.innerHTML = '';
+          } else {
+            igSec.hidden = false;
+            igUl.innerHTML = '';
+            state.ignoredProjects.forEach(p => {
+              igUl.appendChild(buildProjectActionRow({
+                path: p,
+                isActive: false,
+                onSelect: null,
+                actions: [
+                  {
+                    label: 'Reativar',
+                    cls: 'mini-btn',
+                    title: 'Voltar a monitorar este projeto',
+                    onClick: () => postProjectAction('/project/unignore', p, 'Projeto reativado no monitoramento.')
+                  }
+                ]
+              }));
+            });
+          }
+        }
       }
 
       async function applyProjectChange(payload) {
@@ -3853,6 +4375,7 @@
               const evType = String(data.type || '').toLowerCase();
               if (typeof data.auto_follow === 'boolean') state.autoFollow = data.auto_follow;
               if (Array.isArray(data.recent_projects)) state.recentProjects = data.recent_projects;
+              if (Array.isArray(data.ignored_projects)) state.ignoredProjects = data.ignored_projects;
 
               if (evType === 'snapshot' || evType === 'floors_snapshot') {
                 state.hasServerSnapshot = true;
@@ -4115,7 +4638,22 @@
       document.getElementById('btnQuickRoster').addEventListener('click', () => openModal('roster'));
       document.getElementById('btnNewFloorTop').addEventListener('click', () => openModal('newFloor'));
       document.getElementById('btnNewFloorElev').addEventListener('click', () => openModal('newFloor'));
-      document.getElementById('btnProject').addEventListener('click', () => openModal('project'));
+      document.getElementById('btnFloorMenu').addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleFloorMenu();
+      });
+      document.getElementById('floorMenuPopover').addEventListener('click', (e) => e.stopPropagation());
+      document.getElementById('btnPopoverNewFloor').addEventListener('click', () => {
+        toggleFloorMenu(false);
+        openModal('newFloor');
+      });
+      document.getElementById('btnPopoverProjects').addEventListener('click', () => {
+        toggleFloorMenu(false);
+        openModal('project');
+      });
+      document.addEventListener('click', () => {
+        if (state.floorMenuOpen) toggleFloorMenu(false);
+      });
       document.getElementById('btnOpenProjectModal').addEventListener('click', () => openModal('project'));
       document.getElementById('btnGuide').addEventListener('click', () => openModal('guide'));
       document.getElementById('btnSimOpenGuide').addEventListener('click', () => openModal('guide'));
@@ -4159,19 +4697,44 @@
         }
       });
 
-      document.getElementById('btnRemoveFloor').addEventListener('click', async () => {
+      document.getElementById('btnRenameFloor').addEventListener('click', () => {
         const floor = getSelectedFloor();
-        if (!floor || state.floors.length <= 1) return;
-        const fid = floor.uid;
+        if (!floor) return;
+        const form = document.getElementById('floorRenameForm');
+        const inp = document.getElementById('floorRenameInput');
+        if (!form || !inp) return;
+        inp.value = floor.title || '';
+        form.hidden = false;
+        inp.focus();
+        inp.select();
+      });
+
+      document.getElementById('btnCancelRenameFloor').addEventListener('click', closeInlineRename);
+
+      document.getElementById('floorRenameForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const floor = getSelectedFloor();
+        const inp = document.getElementById('floorRenameInput');
+        if (!floor || !inp) return;
+        const nextTitle = inp.value.trim().slice(0, 42);
+        floor.title = nextTitle;
+        closeInlineRename();
+        syncAllUI();
         if (state.sseConnected) {
           try {
-            await fetch('/floor/remove', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ floor_id: fid }) });
-            return;
+            await fetch('/floor/update', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ floor_id: floor.uid, title: nextTitle })
+            });
           } catch (_) {}
         }
-        state.floors = state.floors.filter(f => f.uid !== fid);
-        state.selectedFloorUid = state.floors[0].uid;
-        syncAllUI();
+        showToast(nextTitle ? `Andar renomeado: ${nextTitle}` : 'Título personalizado limpo.');
+      });
+
+      document.getElementById('btnRemoveFloor').addEventListener('click', () => {
+        const floor = getSelectedFloor();
+        if (floor) removeFloorById(floor.uid);
       });
 
       document.getElementById('btnTheme').addEventListener('click', cycleThemeMode);
@@ -4352,7 +4915,10 @@
       });
 
       window.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && state.floorMenuOpen) { toggleFloorMenu(false); return; }
         if (e.key === 'Escape' && state.modalOpen) { closeModals(); return; }
+        const rForm = document.getElementById('floorRenameForm');
+        if (e.key === 'Escape' && rForm && !rForm.hidden) { closeInlineRename(); return; }
         const tag = (e.target && e.target.tagName) || '';
         if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA' || e.metaKey || e.ctrlKey || e.altKey) return;
         const k = e.key.toLowerCase();
@@ -4386,7 +4952,7 @@
           }
         } catch (_) {}
         initRailControls();
-        addLog(state.floors[0], 'Kakashi', 'Agent Office HQ v2.0 pronto', 'working', 'init');
+        addLog(state.floors[0], 'Kakashi', 'Agent Office HQ v2.1 pronto', 'working', 'init');
         syncAllUI();
         connectSSE();
         setInterval(updateTurnTimerUI, 500);

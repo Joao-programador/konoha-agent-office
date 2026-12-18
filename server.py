@@ -319,7 +319,9 @@ _RE_SUBAGENT_MSG = re.compile(
     r"\[Message\][^\n]*?\bsender=([^\s\]]+)[^\n]*?\bcontent=(.*)",
     re.DOTALL,
 )
-_RE_TITLE_STRIP = re.compile(r"[`*_>#\[\]]+|@\[[^\]]+\]")
+_RE_MENTION = re.compile(r"@\[([^\]]+)\]")
+_RE_SLASH_CMD = re.compile(r"^/[A-Za-z0-9][A-Za-z0-9_-]*(?:\s+(.*))?$")
+_RE_TITLE_STRIP = re.compile(r"[`*_>#\[\]]+")
 
 
 def _clean_user_text(raw: str) -> str:
@@ -339,7 +341,21 @@ def _clean_assistant_text(raw: str) -> str:
 
 def _make_title_snippet(text: str, max_len: int = 38) -> str:
     for line in str(text or "").splitlines():
-        s = _RE_TITLE_STRIP.sub("", line).strip()
+        raw = line.strip()
+        if not raw:
+            continue
+        m_cmd = _RE_SLASH_CMD.match(raw)
+        if m_cmd:
+            raw = (m_cmd.group(1) or "").strip()
+            if not raw:
+                continue
+        raw = _RE_MENTION.sub(
+            lambda m: ""
+            if m.group(1).strip().lower() == "quote"
+            else m.group(1).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1],
+            raw,
+        )
+        s = _RE_TITLE_STRIP.sub("", raw).strip()
         s = re.sub(r"\s+", " ", s).strip(" :-.")
         if not s:
             continue
@@ -347,6 +363,19 @@ def _make_title_snippet(text: str, max_len: int = 38) -> str:
             return s[: max_len - 1].rstrip() + "…"
         return s
     return ""
+
+
+def _root_key(path: Path | str | None) -> str:
+    if path is None:
+        return ""
+    raw = str(path).strip()
+    if not raw:
+        return ""
+    try:
+        resolved = str(Path(raw).resolve())
+    except OSError:
+        resolved = raw
+    return os.path.normcase(os.path.normpath(resolved))
 
 
 def _extract_subagent_meta(raw: str) -> tuple[str, str] | None:
@@ -957,7 +986,13 @@ class OfficeHub:
         self._lock = threading.Lock()
         self._clients: set[queue.Queue[str]] = set()
         self.tailer = TranscriptTailer()
-        self.recent_projects: list[str] = self._load_recent_projects()
+        self.ignored_projects: list[str] = self._load_path_list(self._ignored_file(), require_dir=False, limit=None)
+        self.recent_projects: list[str] = self._load_path_list(
+            self._recent_file(),
+            require_dir=True,
+            limit=MAX_RECENT_PROJECTS,
+            exclude_keys={_root_key(p) for p in self.ignored_projects},
+        )
         self._custom_counter = 0
 
         # Ordem de visualização: índice 0 = andar mais alto (NF), último = térreo (1F)
@@ -965,7 +1000,7 @@ class OfficeHub:
         self.selected_floor_id: str = ""
 
         resolved = root.resolve() if root else None
-        if resolved and resolved.is_dir():
+        if resolved and resolved.is_dir() and not self._is_ignored_unlocked(resolved):
             self._record_recent_unlocked(resolved)
             dirty, branch, dirty_list = inspect_git(resolved)
             theme = _pick_theme_for_name(resolved.name, 0)
@@ -982,54 +1017,93 @@ class OfficeHub:
             init_floor.last_message = f"Monitorando {init_floor.name}"
             init_floor.append_log("sistema", f"Andar inicial ligado em {init_floor.name}", "idle", "server")
         else:
-            init_floor = FloorState(
-                uid="lobby:waiting",
-                kind="proj",
-                name="Shinobi HQ",
-                title="Aguardando Antigravity",
-                theme="konoha",
-            )
-            init_floor.last_message = "Aguardando atividade do Antigravity"
-            init_floor.append_log("sistema", "Aguardando primeira conversa ou projeto", "idle", "server")
+            init_floor = self._make_waiting_floor()
 
         self.floors[init_floor.uid] = init_floor
         self.selected_floor_id = init_floor.uid
 
+    def _make_waiting_floor(self) -> FloorState:
+        fl = FloorState(
+            uid="lobby:waiting",
+            kind="proj",
+            name="Shinobi HQ",
+            title="Aguardando Antigravity",
+            theme="konoha",
+        )
+        fl.last_message = "Aguardando atividade do Antigravity"
+        fl.append_log("sistema", "Aguardando primeira conversa ou projeto", "idle", "server")
+        return fl
+
     def _recent_file(self) -> Path:
         return self.data_dir / "recent_projects.json"
 
-    def _load_recent_projects(self) -> list[str]:
+    def _ignored_file(self) -> Path:
+        return self.data_dir / "ignored_projects.json"
+
+    def _load_path_list(
+        self,
+        file_path: Path,
+        *,
+        require_dir: bool,
+        limit: int | None,
+        exclude_keys: set[str] | None = None,
+    ) -> list[str]:
         try:
-            raw = self._recent_file().read_text(encoding="utf-8")
+            raw = file_path.read_text(encoding="utf-8")
             items = json.loads(raw)
             if isinstance(items, list):
-                valid = []
+                valid: list[str] = []
+                seen: set[str] = set(exclude_keys or ())
                 for item in items:
-                    p = Path(str(item))
-                    if p.is_dir() and str(p) not in valid:
-                        valid.append(str(p))
-                return valid[:MAX_RECENT_PROJECTS]
+                    text = str(item or "").strip()
+                    if not text:
+                        continue
+                    p = Path(text)
+                    if require_dir and not p.is_dir():
+                        continue
+                    key = _root_key(p)
+                    if key and key not in seen:
+                        seen.add(key)
+                        valid.append(str(p.resolve()) if p.exists() else text)
+                return valid[:limit] if limit is not None else valid
         except (OSError, json.JSONDecodeError):
             pass
         return []
 
-    def _save_recent_projects_unlocked(self) -> None:
+    def _save_path_list_unlocked(self, file_path: Path, items: list[str]) -> None:
         try:
             self.data_dir.mkdir(parents=True, exist_ok=True)
-            self._recent_file().write_text(
-                json.dumps(self.recent_projects, ensure_ascii=False, indent=2),
-                encoding="utf-8",
-            )
+            file_path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:
             pass
 
+    def _is_ignored_unlocked(self, path: Path | str | None) -> bool:
+        key = _root_key(path)
+        if not key:
+            return False
+        return any(_root_key(p) == key for p in self.ignored_projects)
+
+    def _unignore_unlocked(self, path: Path | str | None) -> bool:
+        key = _root_key(path)
+        if not key:
+            return False
+        before = len(self.ignored_projects)
+        self.ignored_projects = [p for p in self.ignored_projects if _root_key(p) != key]
+        if len(self.ignored_projects) != before:
+            self._save_path_list_unlocked(self._ignored_file(), self.ignored_projects)
+            return True
+        return False
+
     def _record_recent_unlocked(self, path: Path) -> None:
-        p_str = str(path.resolve())
-        if p_str in self.recent_projects:
-            self.recent_projects.remove(p_str)
+        resolved = path.resolve()
+        if self._is_ignored_unlocked(resolved):
+            return
+        p_str = str(resolved)
+        p_key = _root_key(p_str)
+        self.recent_projects = [p for p in self.recent_projects if _root_key(p) != p_key]
         self.recent_projects.insert(0, p_str)
         self.recent_projects = self.recent_projects[:MAX_RECENT_PROJECTS]
-        self._save_recent_projects_unlocked()
+        self._save_path_list_unlocked(self._recent_file(), self.recent_projects)
 
     def _floor_label_unlocked(self, uid: str) -> str:
         keys = list(self.floors.keys())
@@ -1120,6 +1194,7 @@ class OfficeHub:
                 "auto_follow": self.auto_follow,
                 "floors": floors_list,
                 "recent_projects": list(self.recent_projects),
+                "ignored_projects": list(self.ignored_projects),
                 # Campos agregados / compat do andar focado
                 "state": global_state,
                 "floor_state": sel.state,
@@ -1169,6 +1244,7 @@ class OfficeHub:
                 "auto_follow": self.auto_follow,
                 "floors": self._serialize_floors_unlocked(include_chat=True),
                 "recent_projects": list(self.recent_projects),
+                "ignored_projects": list(self.ignored_projects),
                 "active_sessions": self._all_active_sessions_unlocked(),
                 "timestamp": now,
             },
@@ -1213,6 +1289,7 @@ class OfficeHub:
                 "notify_sound": notify_sound,
                 "floor": floor.to_dict(label=lbl, include_chat=False),
                 "recent_projects": list(self.recent_projects),
+                "ignored_projects": list(self.ignored_projects),
                 "active_sessions": self._all_active_sessions_unlocked(),
                 "dirty_files": sel.dirty_count,
                 "dirty_list": list(sel.dirty_list),
@@ -1291,6 +1368,8 @@ class OfficeHub:
                     self._record_recent_unlocked(detected_root)
                 if floor_title:
                     reusable.title = floor_title
+                elif old_uid == "lobby:waiting":
+                    reusable.title = ""
                 reusable.updated_at = time.time()
                 promoted = self._rekey_floor_unlocked(old_uid, conv_uid)
                 self.tailer.rebind_floor(old_uid, conv_uid)
@@ -1560,6 +1639,7 @@ class OfficeHub:
             self._custom_counter += 1
             dirty, det_branch, dirty_list = inspect_git(resolved) if resolved else (0, "", [])
             if resolved:
+                self._unignore_unlocked(resolved)
                 self._record_recent_unlocked(resolved)
             uid = f"custom:{self._custom_counter}:{int(time.time())}"
             chosen_theme = theme if theme in FLOOR_THEMES else _pick_theme_for_name(name, len(self.floors))
@@ -1650,16 +1730,95 @@ class OfficeHub:
         with self._lock:
             if floor_id not in self.floors:
                 return {"ok": False, "error": "Andar não encontrado"}
-            if len(self.floors) <= 1:
-                return {"ok": False, "error": "Mantenha pelo menos 1 andar ativo"}
-            self.floors.pop(floor_id, None)
-            self.tailer.remove_floor(floor_id)
-            if self.selected_floor_id == floor_id or self.selected_floor_id not in self.floors:
-                self.selected_floor_id = next(iter(self.floors.keys()))
+            if len(self.floors) <= 1 and floor_id == "lobby:waiting":
+                fl = self.floors[floor_id]
+                fl.state = "idle"
+                fl.active_agents.clear()
+                fl.sessions.clear()
+                fl.chat_history.clear()
+                fl.live_thoughts.clear()
+                fl.logs.clear()
+                fl.last_message = "Aguardando atividade do Antigravity"
+                fl.updated_at = time.time()
+            else:
+                self.floors.pop(floor_id, None)
+                self.tailer.remove_floor(floor_id)
+                if not self.floors:
+                    lobby = self._make_waiting_floor()
+                    self.floors[lobby.uid] = lobby
+                if self.selected_floor_id == floor_id or self.selected_floor_id not in self.floors:
+                    self.selected_floor_id = next(iter(self.floors.keys()))
             payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
             sel_id = self.selected_floor_id
         self._push_to_clients(clients, payload)
         return {"ok": True, "selected_floor_id": sel_id}
+
+    def remove_recent_project(self, root_path: str) -> dict[str, Any]:
+        key = _root_key(root_path)
+        if not key:
+            return {"ok": False, "error": "Caminho inválido"}
+        with self._lock:
+            self.recent_projects = [p for p in self.recent_projects if _root_key(p) != key]
+            self._save_path_list_unlocked(self._recent_file(), self.recent_projects)
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            recent = list(self.recent_projects)
+            ignored = list(self.ignored_projects)
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "recent": recent, "ignored_projects": ignored}
+
+    def ignore_project(self, root_path: str) -> dict[str, Any]:
+        raw = str(root_path or "").strip()
+        key = _root_key(raw)
+        if not key:
+            return {"ok": False, "error": "Caminho inválido"}
+        p = Path(raw)
+        norm_str = str(p.resolve()) if p.exists() else raw
+        with self._lock:
+            if not self._is_ignored_unlocked(norm_str):
+                self.ignored_projects.insert(0, norm_str)
+                self._save_path_list_unlocked(self._ignored_file(), self.ignored_projects)
+            self.recent_projects = [item for item in self.recent_projects if _root_key(item) != key]
+            self._save_path_list_unlocked(self._recent_file(), self.recent_projects)
+
+            removed_ids = [
+                fid for fid, fl in self.floors.items() if fl.root is not None and _root_key(fl.root) == key
+            ]
+            for fid in removed_ids:
+                self.floors.pop(fid, None)
+                self.tailer.remove_floor(fid)
+            if not self.floors:
+                lobby = self._make_waiting_floor()
+                self.floors[lobby.uid] = lobby
+            if self.selected_floor_id not in self.floors:
+                self.selected_floor_id = next(iter(self.floors.keys()))
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            sel_id = self.selected_floor_id
+            recent = list(self.recent_projects)
+            ignored = list(self.ignored_projects)
+        self._push_to_clients(clients, payload)
+        return {
+            "ok": True,
+            "removed_floors": removed_ids,
+            "selected_floor_id": sel_id,
+            "recent": recent,
+            "ignored_projects": ignored,
+        }
+
+    def unignore_project(self, root_path: str) -> dict[str, Any]:
+        raw = str(root_path or "").strip()
+        key = _root_key(raw)
+        if not key:
+            return {"ok": False, "error": "Caminho inválido"}
+        with self._lock:
+            self._unignore_unlocked(raw)
+            cand = Path(raw)
+            if cand.is_dir():
+                self._record_recent_unlocked(cand)
+            payload, clients = self._broadcast_snapshot_unlocked("floors_snapshot")
+            recent = list(self.recent_projects)
+            ignored = list(self.ignored_projects)
+        self._push_to_clients(clients, payload)
+        return {"ok": True, "recent": recent, "ignored_projects": ignored}
 
     def link_project(self, new_root: Path, *, floor_id: str | None = None, source: str = "ui") -> dict[str, Any] | None:
         try:
@@ -1671,6 +1830,8 @@ class OfficeHub:
 
         dirty, branch, dirty_list = inspect_git(resolved)
         with self._lock:
+            if source == "ui":
+                self._unignore_unlocked(resolved)
             self._record_recent_unlocked(resolved)
             fl = self.floors.get(floor_id) if floor_id else None
             if fl is None:
@@ -1682,8 +1843,6 @@ class OfficeHub:
                     sel = self._selected_floor_unlocked()
                     if sel.root is None or not sel.chat_history:
                         fl = sel
-                        if fl.uid == "lobby:waiting":
-                            fl = self._rekey_floor_unlocked("lobby:waiting", f"proj:{resolved}")
                     else:
                         fl = FloorState(
                             uid=f"proj:{resolved}",
@@ -1697,11 +1856,18 @@ class OfficeHub:
                         )
                         self._insert_floor_on_top_unlocked(fl)
                         self._evict_excess_floors_unlocked()
+            was_lobby = fl.uid == "lobby:waiting"
+            if was_lobby:
+                fl = self._rekey_floor_unlocked("lobby:waiting", f"proj:{resolved}")
+                fl.title = ""
+                fl.custom_title = False
+                fl.theme = _pick_theme_for_name(resolved.name, 0)
             fl.root = resolved
             fl.name = resolved.name or str(resolved)
             fl.branch = branch
             fl.dirty_count = dirty
             fl.dirty_list = dirty_list
+            fl.last_message = f"Monitorando {fl.name}"
             fl.updated_at = time.time()
             fl.append_log("sistema", f"Projeto vinculado: {fl.name}", fl.state, source)
             self.selected_floor_id = fl.uid
@@ -1729,6 +1895,15 @@ class OfficeHub:
         now = time.time()
 
         with self._lock:
+            if source not in {"ui", "sim"}:
+                check_root = detected_root
+                if check_root is None and explicit_floor and explicit_floor in self.floors:
+                    check_root = self.floors[explicit_floor].root
+                elif check_root is None and raw_conv and f"conv:{raw_conv}" in self.floors:
+                    check_root = self.floors[f"conv:{raw_conv}"].root
+                if check_root and self._is_ignored_unlocked(check_root):
+                    return {"ok": True, "ignored": True, "root": str(check_root)}
+
             floor, struct_changed = self._resolve_floor_for_event_unlocked(
                 explicit_floor_id=explicit_floor,
                 raw_conv=raw_conv,
@@ -2016,7 +2191,7 @@ class OfficeHub:
             global_state = "working" if overall_working else ("review" if overall_review else sel.state)
             return {
                 "status": "ok",
-                "version": "2.0",
+                "version": "2.1",
                 "pid": os.getpid(),
                 "state": global_state,
                 "floor_state": sel.state,
@@ -2081,7 +2256,7 @@ class RepoWatcher(threading.Thread):
             with self.hub._lock:
                 unique_roots: dict[str, Path] = {}
                 for fl in self.hub.floors.values():
-                    if fl.root and fl.root.is_dir():
+                    if fl.root and fl.root.is_dir() and not self.hub._is_ignored_unlocked(fl.root):
                         unique_roots[str(fl.root)] = fl.root
 
             # Limpa cache de raízes que não têm mais andares
@@ -2355,9 +2530,15 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                     floors_list = hub._serialize_floors_unlocked(include_chat=False)
                     sel_id = hub.selected_floor_id
                     auto_follow = hub.auto_follow
+                    ignored = list(hub.ignored_projects)
                 self._send_json(
                     200,
-                    {"selected_floor_id": sel_id, "auto_follow": auto_follow, "floors": floors_list},
+                    {
+                        "selected_floor_id": sel_id,
+                        "auto_follow": auto_follow,
+                        "floors": floors_list,
+                        "ignored_projects": ignored,
+                    },
                 )
                 return
 
@@ -2381,6 +2562,7 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                         fl.prune_stale_sessions(now)
                     sel = hub._selected_floor_unlocked()
                     recent = list(hub.recent_projects)
+                    ignored = list(hub.ignored_projects)
                     auto_follow = hub.auto_follow
                     floors_list = hub._serialize_floors_unlocked(include_chat=False)
                     all_sess = hub._all_active_sessions_unlocked()
@@ -2403,6 +2585,7 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                         "selected_floor_id": sel.uid,
                         "auto_follow": auto_follow,
                         "recent": recent,
+                        "ignored_projects": ignored,
                     },
                 )
                 return
@@ -2536,6 +2719,20 @@ def make_handler(hub: OfficeHub, html_path: Path, udp_port: int, server_ref: dic
                 self._send_json(200, hub.health_payload(udp_port))
                 return
 
+            project_ops = {
+                "/project/remove": hub.remove_recent_project,
+                "/project/ignore": hub.ignore_project,
+                "/project/unignore": hub.unignore_project,
+            }
+            if path in project_ops:
+                data = self._read_json_body()
+                if data is None:
+                    self._send_json(400, {"error": "invalid json"})
+                    return
+                res = project_ops[path](str(data.get("root") or ""))
+                self._send_json(200 if res.get("ok") else 400, res)
+                return
+
             if path == "/chat/clear":
                 data = self._read_json_body() or {}
                 fid = str(data.get("floor_id") or "").strip() or None
@@ -2605,6 +2802,12 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=DEFAULT_HTTP_PORT)
     parser.add_argument("--udp-port", type=int, default=DEFAULT_UDP_PORT)
     parser.add_argument("--root", type=Path, default=None, help="Diretório inicial opcional do projeto")
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=Path(os.environ["AGENT_OFFICE_DATA_DIR"]) if os.environ.get("AGENT_OFFICE_DATA_DIR") else None,
+        help="Diretório de persistência de dados",
+    )
     parser.add_argument("--idle", type=float, default=15.0)
     parser.add_argument("--auto-follow", action="store_true", help="Alternar andar focado automaticamente ao receber hooks")
     parser.add_argument("--no-auto-follow", action="store_true", help="Manter andar focado fixo (padrão na v2.0)")
@@ -2632,9 +2835,12 @@ def main() -> None:
         if (parent / ".git").exists():
             initial_root = parent
 
-    data_dir = Path.home() / ".agent-office"
-    if not data_dir.exists() and script_dir.name == ".agent-office":
-        data_dir = script_dir
+    if args.data_dir is not None:
+        data_dir = args.data_dir.resolve()
+    else:
+        data_dir = Path.home() / ".agent-office"
+        if not data_dir.exists() and script_dir.name == ".agent-office":
+            data_dir = script_dir
 
     if sys.stdout is None or sys.stderr is None:
         try:
@@ -2684,7 +2890,7 @@ def main() -> None:
 
     root_label = str(initial_root) if initial_root else "multi-andar via Antigravity"
     print(
-        f"Konoha Agent Office HQ v2.0 ativo em http://127.0.0.1:{args.port} "
+        f"Konoha Agent Office HQ v2.1 ativo em http://127.0.0.1:{args.port} "
         f"(UDP :{args.udp_port if udp_active else 'off'}, {root_label})",
         flush=True,
     )
